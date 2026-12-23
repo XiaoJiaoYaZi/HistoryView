@@ -400,19 +400,21 @@ QJsonObject AtlasController::corridorsForYear(int year) const {
     });
 }
 
-QJsonObject AtlasController::settlementsForYear(int year) const {
+QJsonObject AtlasController::indexedForYear(const QJsonObject& source, const QString& group, int year) const {
     // Map hits may lose numeric properties. Carry a string key back to the original record.
-    const auto features = settlements_.value(QStringLiteral("features")).toArray();
+    const auto features = source.value(QStringLiteral("features")).toArray();
     QJsonArray visible;
     for (qsizetype i = 0; i < features.size(); ++i) {
         auto feature = features.at(i).toObject();
         auto p = feature.value(QStringLiteral("properties")).toObject();
-        if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_ || !visibleAtYear(p, year)) continue;
-        p.insert(QStringLiteral("_atlasSettlement"), QString::number(i));
+        if (!visibleAtYear(p, year)) continue;
+        if (group == "settlement" && p.value(QStringLiteral("dynasty")).toString() != dynastyKey_) continue;
+        p.insert(QStringLiteral("_atlasGroup"), group);
+        p.insert(QStringLiteral("_atlasIndex"), QString::number(i));
         feature.insert(QStringLiteral("properties"), p);
         visible.append(feature);
     }
-    auto result = settlements_;
+    auto result = source;
     result.insert(QStringLiteral("features"), visible);
     result.remove(QStringLiteral("bbox"));
     return result;
@@ -530,13 +532,13 @@ void AtlasController::buildStyleJson() {
     addSource(QStringLiteral("atlas-corridors"), corridorsForYear(year_));
     addSource(QStringLiteral("atlas-corridors-focus"),
               corridorFocus_.isEmpty() ? emptyCollection() : corridorsForYear(year_));
-    addSource(QStringLiteral("atlas-settlements"), settlementsForYear(year_));
+    addSource(QStringLiteral("atlas-settlements"), indexedForYear(settlements_, QStringLiteral("settlement"), year_));
     addSource(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
-    addSource(QStringLiteral("atlas-hydro-rivers"), hydroForYear(hydroRivers_, year_));
+    addSource(QStringLiteral("atlas-hydro-rivers"), indexedForYear(hydroRivers_, QStringLiteral("river"), year_));
     addSource(QStringLiteral("atlas-hydro-lakes"), hydroForYear(hydroLakes_, year_));
     addSource(QStringLiteral("atlas-hydro-paleo"), hydroForYear(hydroPaleo_, year_));
     addSource(QStringLiteral("atlas-hydro-labels"), hydroForYear(hydroLabels_, year_));
-    addSource(QStringLiteral("atlas-passes"), hydroForYear(passes_, year_));
+    addSource(QStringLiteral("atlas-passes"), indexedForYear(passes_, QStringLiteral("pass"), year_));
     addSource(QStringLiteral("atlas-modern-provinces"), modernProvinces_);
     addSource(QStringLiteral("atlas-modern-province-areas"), modernProvinceAreas_);
     addSource(QStringLiteral("atlas-modern-province-labels"), modernProvinceLabels_);
@@ -665,24 +667,6 @@ void AtlasController::buildStyleJson() {
          QJsonObject{{QStringLiteral("fill-color"), QStringLiteral("#a9cbd4")},
                      {QStringLiteral("fill-opacity"), 0.78}}},
         {QStringLiteral("layout"), layerOptions(QJsonObject{}, visible(QStringLiteral("history-hydro-lakes")))},
-    });
-
-    layers.append(QJsonObject{
-        {QStringLiteral("id"), QStringLiteral("history-hydro-rivers")},
-        {QStringLiteral("type"), QStringLiteral("line")},
-        {QStringLiteral("source"), QStringLiteral("atlas-hydro-rivers")},
-        {QStringLiteral("layout"),
-         layerOptions(QJsonObject{{QStringLiteral("line-join"), QStringLiteral("round")},
-                                  {QStringLiteral("line-cap"), QStringLiteral("round")}},
-                      visible(QStringLiteral("history-hydro-rivers")))},
-        {QStringLiteral("paint"),
-         QJsonObject{
-             {QStringLiteral("line-color"), QStringLiteral("#6f9fb0")},
-             {QStringLiteral("line-width"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("rank")), 1, 2.2, 2, 1.5,
-                         3, 1.0, 0.65}},
-             {QStringLiteral("line-opacity"), 0.8},
-         }},
     });
 
     layers.append(QJsonObject{
@@ -882,6 +866,24 @@ void AtlasController::buildStyleJson() {
          }},
     });
 
+    layers.append(QJsonObject{
+        {QStringLiteral("id"), QStringLiteral("history-hydro-rivers")},
+        {QStringLiteral("type"), QStringLiteral("line")},
+        {QStringLiteral("source"), QStringLiteral("atlas-hydro-rivers")},
+        {QStringLiteral("layout"),
+         layerOptions(QJsonObject{{QStringLiteral("line-join"), QStringLiteral("round")},
+                                  {QStringLiteral("line-cap"), QStringLiteral("round")}},
+                      visible(QStringLiteral("history-hydro-rivers")))},
+        {QStringLiteral("paint"),
+         QJsonObject{
+             {QStringLiteral("line-color"), QStringLiteral("#286d8a")},
+             {QStringLiteral("line-width"),
+              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("rank")), 1, 2.7, 2, 1.5,
+                         3, 1.0, 0.65}},
+             {QStringLiteral("line-opacity"), 0.8},
+         }},
+    });
+
     // At overview zoom hundreds of points can obscure the names on a phone.
     // Separate capital paint also avoids a data-driven circle fallback on Vulkan.
     const auto addMarker = [&](const QString& id, const QString& source, const QString& color,
@@ -930,6 +932,8 @@ void AtlasController::buildStyleJson() {
             {QStringLiteral("id"), prefix + QStringLiteral("-fill")},
             {QStringLiteral("type"), QStringLiteral("fill")},
             {QStringLiteral("source"), source},
+            {QStringLiteral("filter"), QJsonArray{"match", QJsonArray{"geometry-type"},
+                                                   "Polygon", true, "MultiPolygon", true, false}},
             {QStringLiteral("paint"),
              QJsonObject{{QStringLiteral("fill-color"), QStringLiteral("#f4c542")},
                          {QStringLiteral("fill-opacity"), 0.2},
@@ -1498,13 +1502,13 @@ bool AtlasController::applyYear(int year, bool flight) {
     };
     update(QStringLiteral("atlas-corridors"), corridorsForYear(year_));
     update(QStringLiteral("atlas-corridors-focus"), corridorFocus_.isEmpty() ? emptyCollection() : corridorsForYear(year_));
-    update(QStringLiteral("atlas-settlements"), settlementsForYear(year_));
+    update(QStringLiteral("atlas-settlements"), indexedForYear(settlements_, QStringLiteral("settlement"), year_));
     if (dynastyChanged) update(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
-    update(QStringLiteral("atlas-hydro-rivers"), hydroForYear(hydroRivers_, year_));
+    update(QStringLiteral("atlas-hydro-rivers"), indexedForYear(hydroRivers_, QStringLiteral("river"), year_));
     update(QStringLiteral("atlas-hydro-lakes"), hydroForYear(hydroLakes_, year_));
     update(QStringLiteral("atlas-hydro-paleo"), hydroForYear(hydroPaleo_, year_));
     update(QStringLiteral("atlas-hydro-labels"), hydroForYear(hydroLabels_, year_));
-    update(QStringLiteral("atlas-passes"), hydroForYear(passes_, year_));
+    update(QStringLiteral("atlas-passes"), indexedForYear(passes_, QStringLiteral("pass"), year_));
     if (dynastyChanged) rebuildChronicleEvents();
     else refreshActiveMilestone();
     rebuildLegend();
@@ -1554,9 +1558,11 @@ void AtlasController::applyEraLayerVisibility() {
     setLayerVisible(QStringLiteral("history-modern-provinces"), true);
     setLayerVisible(QStringLiteral("history-modern-china-highlight"), modernEra);
     setLayerVisible(QStringLiteral("history-modern-province-label"), modernEra);
-    setLayerVisible(QStringLiteral("history-hydro-labels"), !modernEra);
-    setLayerVisible(QStringLiteral("history-passes"), !modernEra);
-    setLayerVisible(QStringLiteral("history-pass-labels"), !modernEra);
+    const bool showPlaces = !modernEra && layerVisibility_.value(QStringLiteral("history-settlements"), true);
+    setLayerVisible(QStringLiteral("history-hydro-labels"),
+                    !modernEra && layerVisibility_.value(QStringLiteral("history-hydro-rivers"), true));
+    setLayerVisible(QStringLiteral("history-passes"), showPlaces);
+    setLayerVisible(QStringLiteral("history-pass-labels"), showPlaces);
 }
 
 void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
@@ -2109,10 +2115,15 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         const QString range = english ? properties.value(QStringLiteral("range_en")).toString()
                                       : properties.value(QStringLiteral("range_zh")).toString();
         if (!range.isEmpty()) lines << range;
-        if (properties.contains(QStringLiteral("appear")))
-            lines << tr(QStringLiteral("出现：%1"), QStringLiteral("Appeared: %1")).arg(yearValue(QStringLiteral("appear")));
-        if (properties.contains(QStringLiteral("vanish")))
-            lines << tr(QStringLiteral("消失：%1"), QStringLiteral("Vanished: %1")).arg(yearValue(QStringLiteral("vanish")));
+        const QString span = properties.value(QStringLiteral("displayRange")).toString();
+        if (!span.isEmpty()) {
+            lines << tr(QStringLiteral("选录时段：%1 年"), QStringLiteral("Shown: %1")).arg(span);
+        } else {
+            const QString appear = yearValue(QStringLiteral("appear"));
+            const QString vanish = yearValue(QStringLiteral("vanish"));
+            if (!appear.isEmpty()) lines << tr(QStringLiteral("出现：%1"), QStringLiteral("Appeared: %1")).arg(appear);
+            if (!vanish.isEmpty()) lines << tr(QStringLiteral("消失：%1"), QStringLiteral("Vanished: %1")).arg(vanish);
+        }
         const QString detail = english
                                    ? passDetails_.value(key).toObject().value(QStringLiteral("chokepointEn")).toString()
                                    : passDetails_.value(key).toObject().value(QStringLiteral("chokepointZh")).toString();
@@ -2218,9 +2229,13 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
     } else if (!name.isEmpty()) {
         kind = tr(QStringLiteral("水系"), QStringLiteral("Water"));
         cardTitle = localize(name, properties.value(QStringLiteral("title_en")).toString());
-        subtitle = localize(properties.value(QStringLiteral("kind")).toString());
+        subtitle = localize(properties.value(QStringLiteral("kind")).toString(), properties.value("kind_en").toString());
+        const QString span = properties.value(QStringLiteral("displayRange")).toString();
+        if (!span.isEmpty()) lines << tr(QStringLiteral("选录时段：%1 年"), QStringLiteral("Shown: %1")).arg(span);
+        const QString note = localize(properties.value("remark").toString(), properties.value("remark_en").toString());
+        if (!note.isEmpty()) lines << note;
         const QJsonValue rank = QJsonValue::fromVariant(properties.value(QStringLiteral("rank")));
-        if (rank.isDouble())
+        if (rank.isDouble() && note.isEmpty())
             lines << tr(QStringLiteral("等级：%1"), QStringLiteral("Rank: %1")).arg(rank.toInt());
     } else if (!title.isEmpty()) {
         kind = tr(QStringLiteral("要素"), QStringLiteral("Feature"));
@@ -2239,6 +2254,47 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
     return card;
 }
 
+QJsonObject AtlasController::mapRecord(const QString& group, int index, int year) const {
+    const QJsonObject* source = nullptr;
+    if (group == "settlement") source = &settlements_;
+    else if (group == "pass") source = &passes_;
+    else if (group == "river") source = &hydroRivers_;
+    if (!source) return {};
+    const auto features = source->value("features").toArray();
+    if (index < 0 || index >= features.size()) return {};
+    const auto feature = features.at(index).toObject();
+    const auto props = feature.value("properties").toObject();
+    if (!visibleAtYear(props, year)) return {};
+    if (group == "settlement") {
+        QString dynasty = dynastyKey_;
+        if (year != year_) {
+            dynasty.clear();
+            for (const auto& item : dynasties_) {
+                const auto band = item.toObject();
+                if (band.value("fromYear").toInt() <= year && year <= band.value("toYear").toInt())
+                    dynasty = band.value("key").toString();
+            }
+        }
+        if (dynasty.isEmpty() || props.value("dynasty").toString() != dynasty) return {};
+    }
+    return feature;
+}
+
+bool AtlasController::openMapResult(const QVariantMap& result) {
+    bool validYear = false, validIndex = false;
+    const int year = result.value("year").toInt(&validYear);
+    const int index = result.value("mapIndex").toInt(&validIndex);
+    const auto group = result.value("mapGroup").toString();
+    if (!validYear || !validIndex || year < minYear_ || year > maxYear_ || year == 0) return false;
+    const auto feature = mapRecord(group, index, year);
+    if (feature.isEmpty()) return false;
+    setYear(year);
+    if (year_ != year) return false;
+    closePlaceTrace();
+    selectFeatures({feature.toVariantMap()});
+    return !selection_.isEmpty();
+}
+
 QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
     int bestScore = -1;
     QVariantMap best;
@@ -2249,6 +2305,7 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         if (properties.contains(QStringLiteral("ancient"))) score = 4;
         else if (properties.contains(QStringLiteral("headline"))) score = 4;
         else if (properties.contains(QStringLiteral("range_zh"))) score = 4;
+        else if (properties.value("_atlasGroup").toString() == "river") score = 3;
         else if (properties.contains(QStringLiteral("summary"))) score = 3;
         else if (properties.contains(QStringLiteral("name"))) score = 2;
         else if (properties.value(QStringLiteral("layer")).toString() == QStringLiteral("polity") ||
@@ -2262,14 +2319,12 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         const QString layer = properties.value(QStringLiteral("layer")).toString();
         const QString title = properties.value(QStringLiteral("title")).toString();
         QJsonObject feature;
-        if (properties.contains(QStringLiteral("_atlasSettlement"))) {
+        if (properties.contains(QStringLiteral("_atlasGroup"))) {
             bool ok = false;
-            const int index = properties.value(QStringLiteral("_atlasSettlement")).toInt(&ok);
-            const auto features = settlements_.value(QStringLiteral("features")).toArray();
-            if (!ok || index < 0 || index >= features.size()) continue;
-            feature = features.at(index).toObject();
-            const auto p = feature.value(QStringLiteral("properties")).toObject();
-            if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_ || !visibleAtYear(p, year_)) continue;
+            const int index = properties.value(QStringLiteral("_atlasIndex")).toInt(&ok);
+            if (!ok) continue;
+            feature = mapRecord(properties.value("_atlasGroup").toString(), index, year_);
+            if (feature.isEmpty()) continue;
         } else {
             feature = snapshotFeature(layer, title);
         }
@@ -2672,11 +2727,14 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
     const auto add = [&results, &seen](const QString& kind, const QString& label, int year,
                                       const QString& subtitle,
                                       const QString& personKey = QString(),
-                                      const QString& topicSlug = QString()) {
+                                      const QString& topicSlug = QString(),
+                                      const QString& mapGroup = QString(), int mapIndex = -1) {
         if (label.isEmpty()) return;
         const QString key = kind + QLatin1Char('|') + label + QLatin1Char('|') + QString::number(year);
-        if (seen.contains(key)) return;
-        seen.insert(key);
+        if (mapIndex < 0) {
+            if (seen.contains(key)) return;
+            seen.insert(key);
+        }
         QVariantMap result{
             {QStringLiteral("kind"), kind},
             {QStringLiteral("label"), label},
@@ -2685,6 +2743,10 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         };
         if (!personKey.isEmpty()) result.insert(QStringLiteral("personKey"), personKey);
         if (!topicSlug.isEmpty()) result.insert(QStringLiteral("topicSlug"), topicSlug);
+        if (mapIndex >= 0) {
+            result.insert(QStringLiteral("mapGroup"), mapGroup);
+            result.insert(QStringLiteral("mapIndex"), mapIndex);
+        }
         results.append(result);
     };
     const auto dynastyTitle = [this](const QString& key) {
@@ -2850,8 +2912,14 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         add(QStringLiteral("事件"), localized(headline, headlineEn),
             p.value(QStringLiteral("year")).toInt(), localized(site, siteEn));
     }
-    for (const QJsonValue& value : settlements_.value(QStringLiteral("features")).toArray()) {
-        const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
+    QHash<QString, int> firstYears;
+    for (const auto& value : dynasties_) {
+        const auto period = value.toObject();
+        firstYears.insert(period.value("key").toString(), period.value("fromYear").toInt());
+    }
+    const auto towns = settlements_.value("features").toArray();
+    for (int i = 0; i < towns.size(); ++i) {
+        const QJsonObject p = towns.at(i).toObject().value(QStringLiteral("properties")).toObject();
         const QString ancient = p.value(QStringLiteral("ancient")).toString();
         const QString modern = p.value(QStringLiteral("modern")).toString();
         const QString ancientEn = p.value(QStringLiteral("ancient_en")).toString();
@@ -2859,8 +2927,9 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         if (!matches(ancient) && !matches(modern) && !matches(ancientEn) && !matches(modernEn) &&
             !pinyinMatch(ancient) && !pinyinMatch(modern))
             continue;
-        int year = p.value(QStringLiteral("appear")).toInt(p.value(QStringLiteral("from")).toInt(minYear_));
         const QString dynastyKey = p.value(QStringLiteral("dynasty")).toString();
+        const int start = firstYears.value(dynastyKey, minYear_);
+        const int year = std::max(start, p.value("appear").toInt(p.value("from").toInt(start)));
         const QString dynasty = localized(dynastyTitle(dynastyKey), dynastyTitleEn(dynastyKey));
         QString label = ancient;
         if (english) {
@@ -2870,10 +2939,12 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         } else if (!modern.isEmpty() && modern != ancient) {
             label += QStringLiteral("（今 %1）").arg(modern);
         }
-        add(QStringLiteral("古城"), label, year, dynasty);
+        const QString when = english ? QString::number(std::abs(year)) + (year < 0 ? " BCE" : " CE") : formatYear(year);
+        add(QStringLiteral("古城"), label, year, dynasty + " · " + when, {}, {}, "settlement", i);
     }
-    for (const QJsonValue& value : passes_.value(QStringLiteral("features")).toArray()) {
-        const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
+    const auto passes = passes_.value("features").toArray();
+    for (int i = 0; i < passes.size(); ++i) {
+        const QJsonObject p = passes.at(i).toObject().value(QStringLiteral("properties")).toObject();
         const QString title = p.value(QStringLiteral("title")).toString();
         const QString titleEn = p.value(QStringLiteral("title_en")).toString();
         const QString modern = p.value(QStringLiteral("modern")).toString();
@@ -2882,7 +2953,17 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
             !pinyinMatch(title) && !pinyinMatch(modern))
             continue;
         const int year = p.value(QStringLiteral("appear")).toInt(minYear_);
-        add(QStringLiteral("名关"), localized(title, titleEn), year, localized(modern, modernEn));
+        add(QStringLiteral("名关"), localized(title, titleEn), year, localized(modern, modernEn), {}, {}, "pass", i);
+    }
+    const auto rivers = hydroRivers_.value("features").toArray();
+    for (int i = 0; i < rivers.size(); ++i) {
+        const auto p = rivers.at(i).toObject().value("properties").toObject();
+        const auto name = p.value("name").toString();
+        const auto en = p.value("title_en").toString();
+        if (!matches(name) && !matches(en) && !pinyinMatch(name) && !matches(p.value("via").toString()) &&
+            !matches(p.value("label").toString()) && !pinyinMatch(p.value("label").toString())) continue;
+        const int year = p.value("appear").toInt(minYear_);
+        add(QStringLiteral("水系"), localized(name, en), year, p.value("displayRange").toString(), {}, {}, "river", i);
     }
     for (const QJsonValue& value : snapshot_.value(QStringLiteral("features")).toArray()) {
         const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
@@ -2933,6 +3014,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         {QStringLiteral("事件"), QStringLiteral("Event")},
         {QStringLiteral("古城"), QStringLiteral("Ancient city")},
         {QStringLiteral("名关"), QStringLiteral("Pass")},
+        {QStringLiteral("水系"), QStringLiteral("Water")},
         {QStringLiteral("政区"), QStringLiteral("Region")},
         {QStringLiteral("州道"), QStringLiteral("Prefecture")},
     };

@@ -150,6 +150,23 @@ Window {
         "history-modern-provinces"
     ]
 
+    function locateResult(result) {
+        if (!atlas.openMapResult(result)) return;
+        // Opening a result changes the map viewport when the reading dock appears.
+        Qt.callLater(function() {
+            const bounds = atlas.selectionBounds;
+            if (bounds.west === undefined) return;
+            if (result.mapGroup !== "river") {
+                legendPanel.fly(bounds);
+                return;
+            }
+            const left = window.adaptive ? 20 : Math.min(map.width * 0.42,
+                            Math.max(titleCard.x + titleCard.width, legendPanel.x + legendPanel.width) + 20);
+            map.flyToBounds(bounds.west, bounds.south, bounds.east, bounds.north, 900,
+                            left, window.panelTop + 18, 32, Math.max(0, map.height - timeline.y) + 32);
+        });
+    }
+
     function tr(zh, en) {
         return atlas.locale === "en" ? en : zh;
     }
@@ -510,8 +527,13 @@ Window {
                 window.searchResults = Array.from(results || []);
             }
             onAccepted: {
-                if (window.searchResults.length > 0)
-                    atlas.setYear(window.searchResults[0].year);
+                if (window.searchResults.length === 0) return;
+                const first = window.searchResults[0];
+                if (first.mapGroup !== undefined) {
+                    window.locateResult(first);
+                    focus = false;
+                    text = "";
+                } else atlas.setYear(first.year);
             }
         }
 
@@ -521,8 +543,8 @@ Window {
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             visible: searchInput.query.length === 0
-            text: window.tr("搜索时期 / 事件 / 古城 / 名关",
-                                "Search periods / events / ancient cities / passes")
+            text: window.tr("搜索时期 / 事件 / 古城 / 名关 / 水系",
+                                "Search periods / events / cities / passes / rivers")
             color: "#9a8365"
             font.family: window.uiFont
             font.pixelSize: window.bodySize
@@ -604,6 +626,8 @@ Window {
                                         atlas.addComparePerson(modelData.personKey);
                                     else
                                         atlas.openPerson(modelData.personKey);
+                                } else if (modelData.mapGroup !== undefined) {
+                                    window.locateResult(modelData);
                                 } else {
                                     atlas.setYear(modelData.year);
                                     if ((modelData.kind === "事件" || modelData.kindEn === "Event")
@@ -1666,6 +1690,7 @@ Window {
                 width: parent.width
                 height: 30
                 radius: 6
+                visible: !atlas.selection.geometry || !["LineString", "MultiLineString"].includes(atlas.selection.geometry.type)
                 color: traceOpenArea.pressed ? "#c9b28a" : "#e2d3b5"
                 Text {
                     anchors.centerIn: parent

@@ -116,6 +116,7 @@ public:
     Q_INVOKABLE void startPlayback();
     Q_INVOKABLE void stopPlayback();
     Q_INVOKABLE void cyclePlaySpeed();
+    Q_INVOKABLE bool openMapResult(const QVariantMap& result);
     Q_INVOKABLE void selectFeatures(const QVariantList& hits);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void hoverFeatures(const QVariantList& hits);
@@ -300,7 +301,8 @@ private:
     QJsonObject labelData() const;
     QJsonObject ghostData() const;
     QJsonObject corridorsForYear(int year) const;
-    QJsonObject settlementsForYear(int year) const;
+    QJsonObject indexedForYear(const QJsonObject& source, const QString& group, int year) const;
+    QJsonObject mapRecord(const QString& group, int index, int year) const;
     QJsonObject milestonesForYear(int year) const;
     QJsonObject hydroForYear(const QJsonObject& source, int year) const;
     QVariantMap sourceParams(const QJsonObject& data) const;
