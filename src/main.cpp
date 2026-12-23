@@ -56,12 +56,16 @@ bool writeCapture(const QImage& image, const QString& path) {
 QString defaultDataDir() {
     const QString fromEnv = qEnvironmentVariable(MAPNATIVE_ENV_KEY(HISTORY_DATA));
     if (!fromEnv.isEmpty()) return fromEnv;
-    const QString cwd = QDir::current().filePath(QStringLiteral("history-data/converted"));
-    if (QFileInfo::exists(cwd + QStringLiteral("/dynasties.json"))) return cwd;
-    const QString besideBuild = QDir(QCoreApplication::applicationDirPath())
-                                    .filePath(QStringLiteral("../history-data/converted"));
-    if (QFileInfo::exists(besideBuild + QStringLiteral("/dynasties.json"))) return besideBuild;
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("demo"));
+    const QDir app(QCoreApplication::applicationDirPath());
+    const QStringList candidates = {
+        app.filePath(QStringLiteral("../history-data/historical")),
+        app.filePath(QStringLiteral("../../HistoryView-DataBuilder/jiangshan/preview")),
+        QDir::current().filePath(QStringLiteral("history-data/historical")),
+    };
+    for (const QString& dir : candidates) {
+        if (QFileInfo::exists(dir + QStringLiteral("/manifest.json"))) return QDir::cleanPath(dir);
+    }
+    return app.filePath(QStringLiteral("demo"));
 }
 
 } // namespace
@@ -96,7 +100,7 @@ int main(int argc, char* argv[]) {
     parser.setApplicationDescription(QStringLiteral("HistoryView historical map (Qt Quick)"));
     parser.addHelpOption();
     QCommandLineOption dataOption(QStringLiteral("history-data"),
-                                  QStringLiteral("Converted atlas data directory (default: history-data/converted or built-in demo)."),
+                                  QStringLiteral("Converted atlas data directory (default: local historical atlas or built-in demo)."),
                                   QStringLiteral("dir"));
     QCommandLineOption yearOption(QStringLiteral("year"),
                                   QStringLiteral("Atlas year (negative = BCE; default: 1415)."),
@@ -241,6 +245,7 @@ int main(int argc, char* argv[]) {
         qCritical().noquote() << "Use --history-data <directory containing manifest.json> or unset data overrides to run the demo.";
         return 1;
     }
+    qInfo().noquote() << "Atlas directory:" << QDir(dataDir).absolutePath();
     qInfo().noquote() << "History atlas:" << atlas.yearLabel() << atlas.dynastyTitle() << atlas.snapshotKey()
                       << "style bytes:" << atlas.styleJson().size();
 

@@ -11,24 +11,24 @@ scripts\build.cmd
 scripts\history-view.cmd --year 1415
 ```
 
-首次启动会显示虚构的「云屿列岛」。拖动时间轴跨过 1450 年，可以看见青屿与赤湾之间的边界变化。演示无需下载地图，真实底图、历史资料和音频均未随仓库发布。请先阅读[数据与授权说明](DATA-LICENSE.md)。
+本地启动优先使用 `history-data/historical`，其次查找相邻的 `HistoryView-DataBuilder/jiangshan/preview`。两者都没有时打开虚构的「云屿列岛」。旧版 `history-data/converted` 可能含受限图层，启动时不再自动读取。真实图册和音频均未随仓库或安装包发布。请先阅读[数据与授权说明](DATA-LICENSE.md)。
 
-如有获准本地使用的兼容数据，将 `converted` 目录放到 `history-data/converted`，或指定 `--history-data`、`MAPNATIVE_HISTORY_DATA`（兼容 `MAPBOX_HISTORY_DATA`）。转换步骤、字体、快捷操作和命令行参数见[使用说明](src/README.md)。`history-data/` 包含受限研究素材，Git 和安装包均排除该目录。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
+指定其他数据可用 `--history-data` 或 `MAPNATIVE_HISTORY_DATA`。转换步骤、字体、快捷操作和参数见[使用说明](src/README.md)。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
 
 ## 历史分期预览
 
-有权本地使用相关资料时，可用受信任的江山时序源码生成单独的研究目录。转换会执行上游脚本，请先核对源码和[数据许可范围](DATA-LICENSE.md)。已验证版本为 `b738851666b7b18a22c2737846c5d321ab6b18b7`。
+有权本地使用相关资料时，可用受信任的江山时序源码生成单独的研究目录。转换会执行上游脚本，请先核对源码和许可范围。已验证版本为 `b738851666b7b18a22c2737846c5d321ab6b18b7`。
 
 ```bat
-node scripts\convert-jiangshan.cjs --historical-only --upstream history-data\upstream
-scripts\history-view.cmd --history-data history-data\historical --year 250
+node scripts\convert-jiangshan.cjs --upstream history-data\upstream --with-terrain
+scripts\history-view.cmd --year 250
 ```
 
-该模式校验公元前 403 年至 1948 年的 17 个时期、230 幅快照及其连续性，保留政权和一级政区，不导出现代省界、现代邻国面或郡州府层。输出目录必须尚不存在。不能与 `--with-prefectures`、`--with-terrain` 或 `--with-audio` 同用。转换结果只供本地研究。设置 `HISTORYVIEW_JIANGSHAN_SOURCE` 为可信源码的绝对路径后，可用 `node --test scripts/history-conversion-test.cjs` 检查转换结果。
+转换默认使用 `--historical-only`，校验公元前 403 年至 1948 年的 17 个时期、230 幅快照及其连续性。保留政权、一级政区、城址、人物、事件、交通与水系。排除郡州府层、现代省界、现代邻国面、现代事件扩展和录音。`--with-terrain` 读取上游地形图与可用的分级瓦片。输出目录必须尚不存在。转换结果只供本地研究。设置 `HISTORYVIEW_JIANGSHAN_SOURCE` 为可信源码的绝对路径后，可用 `node --test scripts/history-conversion-test.cjs` 检查转换结果。
 
 ## 无疆界图册
 
-外部图册可在 `manifest.json` 设置 `"historicalBoundaries": false`，同时为分期提供带 `bbox` 的空快照。图例用这个范围返回全图，图层面板隐去疆域、政区和邻国等选项。独立编录版使用这种格式。解压数据包后用 `--history-data` 指向其中的 `converted` 目录。
+外部图册可在 `manifest.json` 设置 `"historicalBoundaries": false`，同时为分期提供带 `bbox` 的空快照。图例用这个范围返回全图，图层面板隐去疆域、政区和邻国等选项。无行政边界的江山时序图册使用这种格式。解压数据包后用 `--history-data` 指向其中的 `converted` 目录。
 
 `assets/terrain_relief.webp` 使用 Web Mercator，范围为东经 59.92° 至 148.08°、北纬 10.4389° 至 57.0363°。单图在放大后继续显示，有地形瓦片时切换到瓦片。地形与河湖可分别开关。`hydro_rivers.geojson` 和 `hydro_lakes.geojson` 支持按名称、英文名和拼音查找。未标时段的水系定位时保留当前年份，设有 `appear` 的记录跳到选录起年。地名可以通过 `historyCitation` 显示资料名称。
 

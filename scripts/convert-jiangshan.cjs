@@ -5,12 +5,12 @@
  * Reads a checkout of https://github.com/DeanChensj/jiangshan-map and
  * produces the dataset expected by HistoryView:
  *
- *   history-data/converted/
+ *   history-data/historical/
  *     manifest.json
  *     dynasties.json
  *     snapshots/<snapshot-key>.geojson
  *     layers/{corridors,settlements,milestones,neighbors}.geojson
- *     layers/modern/...
+ *     layers/hydro_*.geojson
  *     ATTRIBUTION.md
  *
  * Geometry extraction delegates to the upstream repository's own
@@ -35,34 +35,38 @@ function readLocalMilestones() {
 
 function parseArgs(argv) {
   let upstream = path.join(ROOT, 'history-data', 'upstream');
-  let out = path.join(ROOT, 'history-data', 'converted');
+  let out;
   let withPrefectures = false;
   let withTerrain = false;
   let withAudio = false;
-  let historicalOnly = false;
+  let historicalOnly = true;
+  let explicitHistorical = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--upstream' && argv[i + 1]) upstream = path.resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) out = path.resolve(argv[++i]);
-    else if (arg === '--historical-only') historicalOnly = true;
+    else if (arg === '--historical-only') explicitHistorical = true;
+    else if (arg === '--extended-research') historicalOnly = false;
     else if (arg === '--with-prefectures') withPrefectures = true;
     else if (arg === '--with-terrain') withTerrain = true;
     else if (arg === '--with-audio') withAudio = true;
     else if (arg === '--help' || arg === '-h') {
       console.log('Usage: node scripts/convert-jiangshan.cjs [--upstream <dir>] [--out <dir>]');
-      console.log('  --historical-only   local 403 BCE to 1948 preview, no modern provinces or optional assets');
+      console.log('  --historical-only   default: 403 BCE to 1948, no prefectures or modern provinces');
+      console.log('  --extended-research opt into the separate legacy dataset with modern layers');
       console.log('  --with-prefectures  include CHGIS/Hartwell prefectures for local academic use only');
       console.log('  --with-terrain      copy local terrain_relief.webp for the optional terrain layer');
       console.log('  --with-audio        copy local guqin recordings for research only');
-      console.log('  Replacing a dataset keeps the previous directory in a sibling backup.');
+      console.log('  Historical output requires a new directory. Legacy output retains a sibling backup.');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  if (historicalOnly && (withPrefectures || withTerrain || withAudio))
-    throw new Error('--historical-only cannot be combined with optional layers');
-  if (historicalOnly && !argv.includes('--out')) out = path.join(ROOT, 'history-data', 'historical');
+  if (!historicalOnly && explicitHistorical) throw new Error('Conflicting dataset modes');
+  if (historicalOnly && (withPrefectures || withAudio))
+    throw new Error('--historical-only cannot be combined with prefectures or audio');
+  out ??= path.join(ROOT, 'history-data', historicalOnly ? 'historical' : 'converted');
   return { upstream, out, withPrefectures, withTerrain, withAudio, historicalOnly };
 }
 
@@ -889,6 +893,12 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
     throw new Error('Unexpected prefecture features in default export');
   }
 
+  if (historicalOnly) {
+    for (const key of ['modern_provinces', 'modern_province_areas', 'modern_province_labels', 'neighbors']) {
+      const layer = JSON.parse(fs.readFileSync(path.join(layerOut, key + '.geojson'), 'utf8'));
+      if (layer.features.length !== 0) throw new Error(`Unexpected modern layer: ${key}`);
+    }
+  }
   if (historicalOnly && (stats.files !== referenced.size || stats.emptySnapshots.length || stats.missingBbox ||
       Object.keys(stats.layers).some(k => !['polity', 'region'].includes(k))))
     throw new Error('Unexpected historical snapshot or layer');

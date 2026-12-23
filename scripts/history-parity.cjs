@@ -6,7 +6,9 @@ const {spawnSync} = require('node:child_process');
 const {PNG} = require('pngjs');
 
 const build = path.resolve(process.argv[2] || 'build-qt6');
-const dataDir = path.resolve(process.argv[3] || 'history-data/converted');
+const historical = path.join(__dirname, '..', 'history-data', 'historical');
+const dataDir = path.resolve(process.argv[3] || (fs.existsSync(path.join(historical, 'manifest.json'))
+    ? historical : path.join(__dirname, '..', '..', 'HistoryView-DataBuilder', 'jiangshan', 'preview')));
 if (!fs.existsSync(path.join(dataDir, 'manifest.json'))) {
     console.log('skip: run node scripts/convert-jiangshan.cjs first');
     process.exit(0);

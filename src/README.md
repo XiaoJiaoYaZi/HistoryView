@@ -8,39 +8,17 @@
 
 ## 数据准备
 
-这是本地研究路径。默认不输出显式 `prefecture`，仍有上层共用面、现代省界及其他第三方素材。不得把默认输出当作已获上架许可的版本。iOS 离线打包另行读取外部资源，Git 忽略不约束打包。
+数据仅供本地研究。默认转换保留江山时序的 17 个时期、230 幅疆域快照、分期城址、历史事件、关隘、交通、人物、水系和古水域。未包含 CHGIS/Hartwell 郡州府层、DataV 省界或自编资料。历史边界仍需逐项核实来源。
 
-建议用 `--out` 指定独立目录。转换器先在同级临时目录生成并检查，再切换输出。遇到已有转换目录，旧版连同附加文件保存在同级 `<目录名>.previous-*/dataset`，占用额外空间。备份同样含受限数据，不得随包复制。两次重命名间有短暂空窗，不要同时运行多个转换或打包进程。可用 `node --test scripts/history-conversion-test.cjs` 在完整本地上游上回归。
-
-数据默认放在仓库的未跟踪目录 `history-data/converted/`，不提交到版本库。先取得江山时序参考仓库的 `data`、`js`、`scripts`：
+如果已经构建相邻的 `HistoryView-DataBuilder/jiangshan/preview`，直接运行 `scripts\history-view.cmd` 即可。也可将获准使用的江山时序源码放在 `history-data/upstream` 后执行下面的命令。请确认源码可信，转换器会执行其中的导出脚本。
 
 ```powershell
-git clone --depth 1 --filter=blob:none --sparse https://github.com/DeanChensj/jiangshan-map.git history-data/upstream
-git -C history-data/upstream sparse-checkout set data js scripts
-node scripts/convert-jiangshan.cjs
+node scripts/convert-jiangshan.cjs --historical-only --with-terrain
 ```
 
-本机学术非商业研究可额外启用 CHGIS 州道政区与本地地形（产物仍在未跟踪的 `history-data/`，不得入库或随发布包分发）：
+`--with-terrain` 需要 `assets/terrain_relief.webp`，可选 `assets/terrain` 提供 z5 至 z7 的地形瓦片。没有地形时省略此选项。默认写入 `history-data/historical`，重新转换请用 `--out` 指定新目录。可用 `--upstream` 指定其他可信源码路径。
 
-```powershell
-# 地形底图和 terrain/ 瓦片需先放在 history-data/upstream/assets/
-# 音频需先放在 history-data/upstream/assets/audio/
-node scripts/convert-jiangshan.cjs --with-prefectures --with-terrain --with-audio
-```
-
-`--with-prefectures` 会调用参考导出器的 CHGIS 州/道/府层；`--with-terrain` 会把地形晕渲复制到 `history-data/converted/assets/`（基础图和 z5–z7 瓦片），运行时由本地 `image`/`raster` source 加载；`--with-audio` 会复制 5 首需要按录音逐曲核对 CC 许可的古琴 MP3，并生成 `content/guqin_tracks.json`。运行时均不访问网络。
-
-转换器默认调用参考仓库的 `scripts/export_geojson.js`，生成标准 RFC 7946 GeoJSON，并做以下处理：
-
-- 写入 `dynasties.json`（18 个时期及阶段到快照的映射）。
-- 校验参考数据和快照引用；默认不包含 CHGIS 郡/州/府层。
-- 给政权补充缺失的默认 `tint`，给要素补充只含汉字的 `label`（地图标注用）。
-- 写入 `manifest.json` 与 `ATTRIBUTION.md`。
-- 额外提取现代水系（带 `appear`/`vanish`）、现代省界线/省名锚点和 20 处名关。
-
-可选参数：`--upstream <dir>`、`--out <dir>`、`--with-prefectures`、`--with-terrain`、`--with-audio`。
-
-时间范围以 `manifest.json` 为准。可选事件扩展放在 `history-data/history-modern-milestones.json`，拼音索引放在 `history-data/history-name-pinyin.json`。两者都只供本地使用。
+旧版转换模式须显式指定 `--extended-research`，默认输出到另一个目录 `history-data/converted`。包含现代图层的旧版数据不再自动加载。不要将本地研究图册、缓存或备份随应用分发。
 
 ## 构建
 
@@ -58,7 +36,7 @@ build-qt6\mapnative-history.exe --year=1415 --size 1280x800
 |---|---|
 | `--font-mode <mode>` | `historical` 沉浸、`classic` 古典、`modern` 清晰。仅覆盖本次启动，界面内的选择会保存。 |
 | `--year <n>` | 年份，负数为公元前；默认 `1415`（明，`s_ming_1409`） |
-| `--history-data <dir>` | 转换后的数据目录；默认 `history-data/converted`，也读取 `MAPNATIVE_HISTORY_DATA` |
+| `--history-data <dir>` | 转换后的数据目录；默认查找 `history-data/historical` 和相邻的江山时序预览，支持 `MAPNATIVE_HISTORY_DATA` |
 | `--center <lat,lon>` / `--zoom <n>` | 覆盖快照包围盒计算出的镜头 |
 | `--bearing <deg>` / `--pitch <deg>` | 相机朝向/倾斜，默认 0 |
 | `--size <WxH>` | 窗口逻辑尺寸，默认 1280×800，受显示器可用工作区限制 |
@@ -158,7 +136,7 @@ scripts\history-view.cmd --year=741 --size=1920x1080
 
 古城/名关卡片还会显示“据点沿革”：按当前数据库各时期古城点，列出 1.6° 内最近据点；这是完整政区沿革的近似基础版。
 
-政区卡片会通过现代省界多边形计算“今属”省份列表（如明南直隶显示上海市、江苏省、安徽省）。
+只有外部图册提供现代省界时，政区卡片才会计算“今属”省份。默认江山时序图册未启用此功能。
 
 搜索人物、事件沙盘或国器条目后，结果会直接打开右侧行迹面板；面板按站点切换年份，地图上显示站点和路线 overlay。当前支持 10 条精修人物行迹、2 条国器流转和 8 条事件沙盘。
 
@@ -191,7 +169,6 @@ scripts\history-view.cmd --year=741 --size=1920x1080
 - **地形晕渲**默认不随数据生成；本地使用 `--with-terrain` 后由 `history-terrain` 基础图和 `history-terrain-tiles` 瓦片图层加载，没有该资源时自动回退到纯色背景。
 - 地图标注和时间轴条带仍以中文显示；拉丁字形本地栅格器尚未扩展，`label_en` 数据已保留但未启用。
 - 英文模式覆盖界面、编年、搜索、信息卡、人物/小试/专题等主要字段；专题引文与关键词、部分出处/沿革条目仍为中文。
-- CHGIS 郡/州/府层默认不导出；本机学术非商业用途可用 `--with-prefectures` 生成并显示“州道政区”，不得入库或随包分发。现代省界/省名来自 DataV，已按来源写入署名。1949 年后的 PRC 参考快照为空，地图以现代省界、水系、地形和事件展示，不伪造历史政权边界。
 - 人物行迹为 10 条精修线路 + 2 条国器流转 + 8 场事件沙盘；其余 200+ 人物目前支持档案检索与跳年，未生成完整站点行迹。
 - 自定义多站路线、事件沙盘的逐站动效和完整郡/州/府政区沿革属于可选增强，未进入本次验收范围。
 - 发布包不携带 `history-data/`，加载研究数据时可通过 `--history-data` 或 `MAPNATIVE_HISTORY_DATA` 指定本地数据目录。

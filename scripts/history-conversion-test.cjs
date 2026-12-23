@@ -17,7 +17,7 @@ test('research conversion preserves geometry, isolates optional layers and prote
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const out = path.join(temp, 'atlas data');
   const run = (source, destination, ...options) => {
-    const result = spawnSync(process.execPath, [converter, '--upstream', source, '--out', destination, ...options],
+    const result = spawnSync(process.execPath, [converter, '--upstream', source, '--out', destination, '--extended-research', ...options],
       { cwd: temp, encoding: 'utf8' });
     if (result.error) throw result.error;
     return result;
@@ -70,8 +70,8 @@ test('research conversion preserves geometry, isolates optional layers and prote
 });
 
 test('historical preview rejects optional research layers before opening any inputs', () => {
-  for (const option of ['--with-prefectures', '--with-audio', '--with-terrain']) {
-    const result = spawnSync(process.execPath, [converter, '--historical-only', option], { encoding: 'utf8' });
+  for (const option of ['--with-prefectures', '--with-audio']) {
+    const result = spawnSync(process.execPath, [converter, option], { encoding: 'utf8' });
     assert.equal(result.status, 1);
     assert.match(result.stderr, /cannot be combined/);
   }
@@ -86,12 +86,17 @@ test('historical preview excludes modern and prefecture layers and preserves all
   const out = path.join(temp, 'preview');
   const run = (...flags) => spawnSync(process.execPath,
     [converter, '--upstream', researchSource, '--out', out, ...flags], { encoding: 'utf8' });
-  const result = run('--historical-only');
+  const terrain = fs.existsSync(path.join(researchSource, 'assets', 'terrain_relief.webp'));
+  const result = run(...(terrain ? ['--with-terrain'] : []));
   assert.equal(result.status, 0, result.stderr);
   const manifest = read(path.join(out, 'manifest.json'));
   assert.deepEqual(manifest.coverage.years, [-403, 1948]);
   assert.deepEqual(Object.keys(manifest.counts.featureLayers).sort(), ['polity', 'region']);
   assert.equal(manifest.counts.snapshots, 230);
+  assert.equal(manifest.counts.terrain, terrain);
+  assert.equal(manifest.localOnly.chgisPrefectures, false);
+  assert.equal(manifest.counts.modernReference.hydroPaleoSea, 9);
+  assert.equal(manifest.counts.modernReference.hydroRivers, 198);
   assert.equal(manifest.counts.dynasties, 17);
   assert.equal(manifest.counts.emptySnapshots, 0);
   assert.equal(fs.existsSync(path.join(out, 'snapshots', 's_prc.geojson')), false);
@@ -106,5 +111,7 @@ test('historical preview excludes modern and prefecture layers and preserves all
   }
   assert.match(run('--historical-only').stderr, /unrelated directory|new output directory/);
   assert.match(run().stderr, /unrelated directory/);
+  assert.match(run('--extended-research').stderr, /unrelated directory/);
+  assert.match(run('--extended-research', '--historical-only').stderr, /Conflicting dataset modes/);
   assert.deepEqual(read(path.join(out, 'manifest.json')), manifest);
 });
