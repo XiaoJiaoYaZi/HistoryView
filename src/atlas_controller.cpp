@@ -401,11 +401,21 @@ QJsonObject AtlasController::corridorsForYear(int year) const {
 }
 
 QJsonObject AtlasController::settlementsForYear(int year) const {
-    return filtered(settlements_, [this, year](const QJsonObject& feature) {
-        const QJsonObject p = feature.value(QStringLiteral("properties")).toObject();
-        if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_) return false;
-        return visibleAtYear(p, year);
-    });
+    // Map hits may lose numeric properties. Carry a string key back to the original record.
+    const auto features = settlements_.value(QStringLiteral("features")).toArray();
+    QJsonArray visible;
+    for (qsizetype i = 0; i < features.size(); ++i) {
+        auto feature = features.at(i).toObject();
+        auto p = feature.value(QStringLiteral("properties")).toObject();
+        if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_ || !visibleAtYear(p, year)) continue;
+        p.insert(QStringLiteral("_atlasSettlement"), QString::number(i));
+        feature.insert(QStringLiteral("properties"), p);
+        visible.append(feature);
+    }
+    auto result = settlements_;
+    result.insert(QStringLiteral("features"), visible);
+    result.remove(QStringLiteral("bbox"));
+    return result;
 }
 
 QJsonObject AtlasController::milestonesForYear(int year) const {
@@ -1059,8 +1069,13 @@ void AtlasController::buildStyleJson() {
 
     const auto settlementLabels = [&](const QString& id, bool capital) {
         auto layout = labelLayout(labelSizes_.value(id), fontStack(id));
-        layout.insert(QStringLiteral("text-anchor"), QStringLiteral("top"));
-        layout.insert(QStringLiteral("text-offset"), QJsonArray{0, 0.5});
+        if (capital) {
+            layout.insert(QStringLiteral("text-variable-anchor"), QJsonArray{"top", "bottom", "left", "right"});
+            layout.insert(QStringLiteral("text-radial-offset"), 0.5);
+        } else {
+            layout.insert(QStringLiteral("text-anchor"), QStringLiteral("top"));
+            layout.insert(QStringLiteral("text-offset"), QJsonArray{0, 0.5});
+        }
         layers.append(QJsonObject{
             {QStringLiteral("id"), id},
             {QStringLiteral("type"), QStringLiteral("symbol")},
@@ -1977,10 +1992,9 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
     const QString modern = properties.value(QStringLiteral("modern")).toString();
 
     const auto yearValue = [&](const QString& field) -> QString {
-        const QJsonValue value = QJsonValue::fromVariant(properties.value(field));
-        if (!value.isDouble()) return QString();
-        const int y = value.toInt();
-        return formatYearLocalized(y);
+        bool ok = false;
+        const int y = properties.value(field).toInt(&ok);
+        return ok ? formatYearLocalized(y) : QString();
     };
     const auto dynastyName = [this](const QString& key) -> QString {
         if (key.isEmpty()) return QString();
@@ -2075,10 +2089,15 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         const QString to = yearValue(QStringLiteral("to"));
         if (!from.isEmpty())
             lines << tr(QStringLiteral("记录时段：%1 — %2"), QStringLiteral("Recorded: %1 — %2")).arg(from, to);
-        if (properties.contains(QStringLiteral("appear")))
-            lines << tr(QStringLiteral("出现：%1"), QStringLiteral("Appeared: %1")).arg(yearValue(QStringLiteral("appear")));
-        if (properties.contains(QStringLiteral("vanish")))
-            lines << tr(QStringLiteral("消失：%1"), QStringLiteral("Vanished: %1")).arg(yearValue(QStringLiteral("vanish")));
+        const QString appear = yearValue(QStringLiteral("appear"));
+        const QString vanish = yearValue(QStringLiteral("vanish"));
+        // A half-open display interval does not date the founding or end of the city.
+        const bool displayInterval = !from.isEmpty() && !to.isEmpty() && from == appear && !vanish.isEmpty() &&
+            properties.value(QStringLiteral("to")).toLongLong() + 1 == properties.value(QStringLiteral("vanish")).toLongLong();
+        if (!displayInterval && !appear.isEmpty())
+            lines << tr(QStringLiteral("出现：%1"), QStringLiteral("Appeared: %1")).arg(appear);
+        if (!displayInterval && !vanish.isEmpty())
+            lines << tr(QStringLiteral("消失：%1"), QStringLiteral("Vanished: %1")).arg(vanish);
         appendSiteEvents(ancient, properties.value(QStringLiteral("ancient_en")).toString());
     } else if (properties.contains(QStringLiteral("range_zh"))) {
         kind = tr(QStringLiteral("名关"), QStringLiteral("Pass"));
@@ -2242,7 +2261,18 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         // example 吴 in 264) keeps all of its parts in the highlight and bounds.
         const QString layer = properties.value(QStringLiteral("layer")).toString();
         const QString title = properties.value(QStringLiteral("title")).toString();
-        const QJsonObject feature = snapshotFeature(layer, title);
+        QJsonObject feature;
+        if (properties.contains(QStringLiteral("_atlasSettlement"))) {
+            bool ok = false;
+            const int index = properties.value(QStringLiteral("_atlasSettlement")).toInt(&ok);
+            const auto features = settlements_.value(QStringLiteral("features")).toArray();
+            if (!ok || index < 0 || index >= features.size()) continue;
+            feature = features.at(index).toObject();
+            const auto p = feature.value(QStringLiteral("properties")).toObject();
+            if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_ || !visibleAtYear(p, year_)) continue;
+        } else {
+            feature = snapshotFeature(layer, title);
+        }
         QVariantMap fullProperties = properties;
         QVariant geometry = hit.value(QStringLiteral("geometry"));
         if (!feature.isEmpty()) {
@@ -2516,6 +2546,13 @@ void AtlasController::appendPlaceGenealogy(QVariantMap& card) const {
     const double longitude = coordinate.at(0).toDouble();
     const double latitude = coordinate.at(1).toDouble();
 
+    QHash<QString, int> targetYears;
+    for (const auto& value : dynasties_) {
+        const QJsonObject period = value.toObject();
+        const QString key = period.value(QStringLiteral("key")).toString();
+        const int focus = period.value(QStringLiteral("focusYear")).toInt(period.value(QStringLiteral("fromYear")).toInt());
+        targetYears.insert(key, key == dynastyKey_ ? year_ : focus);
+    }
     QHash<QString, double> bestDistance;
     QHash<QString, QJsonObject> bestFeature;
     const double cosLat = std::cos(latitude * kPi / 180.0);
@@ -2523,7 +2560,7 @@ void AtlasController::appendPlaceGenealogy(QVariantMap& card) const {
         const QJsonObject feature = value.toObject();
         const QJsonObject p = feature.value(QStringLiteral("properties")).toObject();
         const QString dynasty = p.value(QStringLiteral("dynasty")).toString();
-        if (dynasty.isEmpty()) continue;
+        if (!targetYears.contains(dynasty) || !visibleAtYear(p, targetYears.value(dynasty))) continue;
         const QJsonArray coord = feature.value(QStringLiteral("geometry"))
                                      .toObject()
                                      .value(QStringLiteral("coordinates"))
@@ -2550,7 +2587,7 @@ void AtlasController::appendPlaceGenealogy(QVariantMap& card) const {
             {QStringLiteral("dynastyKey"), key},
             {QStringLiteral("ancient"), p.value(QStringLiteral("ancient")).toString()},
             {QStringLiteral("modern"), p.value(QStringLiteral("modern")).toString()},
-            {QStringLiteral("year"), dynasty.value(QStringLiteral("fromYear")).toInt()},
+            {QStringLiteral("year"), targetYears.value(key)},
         });
     }
     if (!rows.isEmpty()) card.insert(QStringLiteral("genealogy"), rows);
@@ -3182,7 +3219,8 @@ void AtlasController::openPlaceTraceAt(double latitude, double longitude) {
         for (const QJsonValue& settlementValue : settlements_.value(QStringLiteral("features")).toArray()) {
             const QJsonObject settlement = settlementValue.toObject();
             const QJsonObject properties = settlement.value(QStringLiteral("properties")).toObject();
-            if (properties.value(QStringLiteral("dynasty")).toString() != key) continue;
+            if (properties.value(QStringLiteral("dynasty")).toString() != key ||
+                !visibleAtYear(properties, targetYear)) continue;
             const QJsonArray coordinates = settlement.value(QStringLiteral("geometry"))
                                                .toObject()
                                                .value(QStringLiteral("coordinates"))
