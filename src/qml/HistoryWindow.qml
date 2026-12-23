@@ -30,7 +30,11 @@ Window {
     Timer {
         id: viewportTimer
         interval: 80
-        onTriggered: if (map.loaded) atlas.setViewportSize(window.width, window.height)
+        onTriggered: {
+            if (!map.loaded) return;
+            atlas.setViewportSize(window.width, window.height);
+            if (atlas.personActive) window.fitJourney();
+        }
     }
     readonly property real panelTop: safeTop + (narrow ? 90 : 50)
     readonly property real room: Math.max(96, timeline.y - panelTop - 8)
@@ -42,7 +46,7 @@ Window {
     readonly property bool showEvents: canRead && !eventsCollapsed && !atlas.territoryOnly
                                        && !atlas.placeTraceActive && !hasSelection && atlas.chronicleEvents.length > 0
     readonly property bool dockOpen: showEvents || (canRead && (atlas.placeTraceActive || hasSelection))
-    readonly property real leftCardWidth: dockOpen && !adaptive ? Math.min(380, Math.floor(width * 0.245)) : 470
+    readonly property real leftCardWidth: (dockOpen || atlas.personActive) && !adaptive ? Math.min(380, Math.floor(width * 0.245)) : 470
     function toggleEvents() {
         const opening = !showEvents;
         dismissMenus();
@@ -115,7 +119,7 @@ Window {
     property real milestoneTagOpacity: 1
     property bool milestoneSwitching: false
     property int pendingMilestoneIndex: -1
-    property bool wasModernYear: atlas.year >= 1949
+    property bool wasModernYear: false
     property bool modernCameraPending: false
     property bool placeTraceEventsOnly: false
     property string lastPlaceTraceKey: ""
@@ -145,10 +149,35 @@ Window {
     readonly property var queryLayers: [
         "history-polity-fill", "history-polity-border", "history-region-border",
         "history-prefecture-fill", "history-prefecture-border",
-        "history-settlements", "history-capitals", "history-passes", "history-milestones",
+        "history-settlements", "history-capitals", "history-passes", "history-milestones", "history-milestone-labels",
         "history-corridors", "history-corridor-labels", "history-hydro-lakes", "history-hydro-rivers",
         "history-modern-provinces"
     ]
+
+    function openSearchResult(result) {
+        if (result.topicSlug !== undefined && result.topicSlug.length > 0) {
+            atlas.openTopic(result.topicSlug);
+        } else if (result.personKey !== undefined && result.personKey.length > 0) {
+            if (atlas.compareAdding)
+                atlas.addComparePerson(result.personKey);
+            else
+                atlas.openPerson(result.personKey);
+        } else if (result.mapGroup !== undefined) {
+            window.locateResult(result);
+        } else {
+            atlas.setYear(result.year);
+            if ((result.kind === "事件" || result.kindEn === "Event")
+                && atlas.activeMilestone.coord !== undefined
+                && atlas.activeMilestone.coord.length === 2) {
+                window.eventsCollapsed = false;
+                atlas.closePlaceTrace();
+                atlas.clearSelection();
+                map.flyTo(atlas.activeMilestone.coord[1],
+                          atlas.activeMilestone.coord[0],
+                          Math.max(map.zoom, 3.4), 1300);
+            }
+        }
+    }
 
     function locateResult(result) {
         if (!atlas.openMapResult(result)) return;
@@ -162,6 +191,21 @@ Window {
             }
             window.flyToLine(bounds);
         });
+    }
+
+    function fitJourney() {
+        const bounds = atlas.personBounds;
+        if (!atlas.personActive || !map.loaded || bounds.west === undefined) return;
+        if (bounds.west === bounds.east && bounds.south === bounds.north) {
+            legendPanel.fly(bounds);
+            return;
+        }
+        const left = window.adaptive ? 16 : Math.min(map.width * 0.34, titleCard.x + titleCard.width + 52);
+        const right = Math.min(map.width * 0.33, personPanel.width + 44);
+        // The camera recenters after fitting. Reserve room for the timeline on both sides.
+        const vertical = Math.min(map.height * 0.34, Math.max(window.panelTop + 38, map.height - timeline.y + 44));
+        map.flyToBounds(bounds.west, bounds.south, bounds.east, bounds.north, 800,
+                        left, vertical, right, vertical);
     }
 
     function flyToLine(bounds) {
@@ -532,12 +576,9 @@ Window {
             }
             onAccepted: {
                 if (window.searchResults.length === 0) return;
-                const first = window.searchResults[0];
-                if (first.mapGroup !== undefined) {
-                    window.locateResult(first);
-                    focus = false;
-                    text = "";
-                } else atlas.setYear(first.year);
+                window.openSearchResult(window.searchResults[0]);
+                focus = false;
+                text = "";
             }
         }
 
@@ -547,8 +588,8 @@ Window {
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             visible: searchInput.query.length === 0
-            text: window.tr("搜索时期、事件、古城、关隘、水系、交通",
-                                "Search places, events or routes")
+            text: window.tr("搜索人物、战役、地名、交通与时期",
+                                "Search people, battles, places or routes")
             color: "#9a8365"
             font.family: window.uiFont
             font.pixelSize: window.bodySize
@@ -623,28 +664,7 @@ Window {
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: {
-                                if (modelData.topicSlug !== undefined && modelData.topicSlug.length > 0) {
-                                    atlas.openTopic(modelData.topicSlug);
-                                } else if (modelData.personKey !== undefined && modelData.personKey.length > 0) {
-                                    if (atlas.compareAdding)
-                                        atlas.addComparePerson(modelData.personKey);
-                                    else
-                                        atlas.openPerson(modelData.personKey);
-                                } else if (modelData.mapGroup !== undefined) {
-                                    window.locateResult(modelData);
-                                } else {
-                                    atlas.setYear(modelData.year);
-                                    if ((modelData.kind === "事件" || modelData.kindEn === "Event")
-                                        && atlas.activeMilestone.coord !== undefined
-                                        && atlas.activeMilestone.coord.length === 2) {
-                                        window.eventsCollapsed = false;
-                                        atlas.closePlaceTrace();
-                                        atlas.clearSelection();
-                                        map.flyTo(atlas.activeMilestone.coord[1],
-                                                  atlas.activeMilestone.coord[0],
-                                                  Math.max(map.zoom, 3.4), 1300);
-                                    }
-                                }
+                                window.openSearchResult(modelData);
                                 if (window.ios) Qt.inputMethod.hide();
                                 if (window.ios) Qt.inputMethod.reset();
                                 searchInput.focus = false;
@@ -1153,7 +1173,7 @@ Window {
                     { key: "hydro", label: "山川水系", initial: true },
                     { key: "settlements", label: "古地名", initial: true },
                     { key: "milestones", label: "重大事件", initial: true },
-                    { key: "corridors", label: window.tr("历史交通", "Routes"), initial: true },
+                    { key: "corridors", label: window.tr("交通与长城", "Routes and walls"), initial: true },
                     { key: "ghost", label: "上一阶段残影", initial: true },
                     { key: "modernProvinces", label: "现代省界", initial: true },
                     { key: "modernProvinceNames", label: "现代省名", initial: false },
@@ -1299,6 +1319,38 @@ Window {
                                                                                  : layerButton.y + layerButton.height + 8))
     }
 
+    component JourneyLinks: Flow {
+        required property var links
+        width: parent.width
+        visible: links.length > 0
+        spacing: 6
+        Repeater {
+            model: parent.links
+            delegate: Rectangle {
+                required property var modelData
+                width: routeName.implicitWidth + 22
+                height: 32
+                radius: 6
+                color: routeButton.pressed ? "#56301f" : "#75402c"
+                Text {
+                    id: routeName
+                    anchors.centerIn: parent
+                    text: window.tr(modelData.zh + "行迹  ›", modelData.en + "  ›")
+                    color: "#fff5df"
+                    font.family: window.uiFont
+                    font.pixelSize: window.px(13)
+                }
+                MouseArea {
+                    id: routeButton
+                    objectName: "journey-" + modelData.key
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: atlas.openPerson(modelData.key)
+                }
+            }
+        }
+    }
+
     Rectangle {
         id: chroniclePanel
         objectName: "chroniclePanel"
@@ -1434,6 +1486,17 @@ Window {
                         }
                     }
                     Text {
+                        visible: eventRow.active && text.length > 0
+                        width: parent.width
+                        text: window.choose(eventRow.modelData.detail || "", eventRow.modelData.detailEn || "")
+                        font.family: window.uiFont
+                        font.pixelSize: window.px(13)
+                        lineHeight: 1.2
+                        wrapMode: Text.Wrap
+                        color: "#4b3724"
+                    }
+                    JourneyLinks { links: eventRow.active ? (eventRow.modelData.journeys || []) : [] }
+                    Text {
                         visible: eventRow.active && !!eventRow.modelData.source
                         width: parent.width
                         text: window.tr("出处：", "Source: ") + (eventRow.modelData.source || "")
@@ -1475,6 +1538,13 @@ Window {
                         traceFlick.contentY = 0;
                 }
                 traceScrollTimer.restart();
+            }
+            property string fittedJourney: ""
+            function onPersonChanged() {
+                const key = atlas.personActive ? JSON.stringify([atlas.personInfo.key, atlas.personBounds]) : "";
+                if (key === fittedJourney) return;
+                fittedJourney = key;
+                if (key) Qt.callLater(window.fitJourney);
             }
             function onCorridorFocusChanged() {
                 const bounds = atlas.corridorFocusBounds;
@@ -1686,6 +1756,7 @@ Window {
                     wrapMode: Text.WordWrap
                 }
             }
+            JourneyLinks { links: atlas.selection.journeys || [] }
             Text {
                 width: parent.width
                 visible: atlas.selection.modernProvinces !== undefined
@@ -1796,7 +1867,7 @@ Window {
             }
             Rectangle {
                 width: parent.width
-                visible: atlas.selection.year !== undefined && atlas.selection.year !== null
+                visible: atlas.selection.year !== undefined && atlas.selection.year !== null && atlas.selection.year !== atlas.year
                 height: 30
                 radius: 6
                 color: jumpArea.pressed ? "#c9b28a" : "#e2d3b5"
@@ -2192,7 +2263,7 @@ Window {
         anchors.topMargin: window.adaptive ? window.panelTop : 8
         anchors.rightMargin: window.safeRight + 18
         width: Math.min(340, window.safeWidth - 30)
-        height: window.adaptive ? Math.min(window.room, personColumn.implicitHeight + 28) : personColumn.implicitHeight + 28
+        height: Math.min(window.adaptive ? window.room : timeline.y - y - 12, personColumn.implicitHeight + 28)
         radius: 10
         color: "#f2e8d2"
         border.width: 1
@@ -2561,7 +2632,8 @@ Window {
                             anchors.rightMargin: 6
                             anchors.top: compareTitle.bottom
                             visible: text.length > 0
-                            text: window.choose(modelData.stopTitle || "", modelData.stopTitleEn || "")
+                            text: (modelData.singleYear ? window.tr("末站 · ", "Last stop · ") : "")
+                                  + window.choose(modelData.stopTitle || "", modelData.stopTitleEn || "")
                                   + (modelData.stopYear !== undefined
                                      ? " · " + (atlas.locale === "en"
                                                 ? (modelData.stopYear < 0
@@ -3720,7 +3792,7 @@ Window {
         anchors.bottom: timeline.top
         anchors.leftMargin: window.safeLeft + 18
         anchors.bottomMargin: window.adaptive ? 4 : 18
-        width: Math.min(window.dockOpen && !window.adaptive ? window.leftCardWidth : 610, window.safeWidth - 36)
+        width: Math.min((window.dockOpen || atlas.personActive) && !window.adaptive ? window.leftCardWidth : 610, window.safeWidth - 36)
         height: window.adaptive ? Math.min(window.room / 3, attribution.implicitHeight + 16) : attribution.implicitHeight + 16
         radius: 8
         color: "#d9f2e8d2"

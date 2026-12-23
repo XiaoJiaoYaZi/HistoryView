@@ -15,6 +15,14 @@ scripts\history-view.cmd --year 1415
 
 如有获准本地使用的兼容数据，将 `converted` 目录放到 `history-data/converted`，或指定 `--history-data`、`MAPNATIVE_HISTORY_DATA`（兼容 `MAPBOX_HISTORY_DATA`）。转换步骤、字体、快捷操作和命令行参数见[使用说明](src/README.md)。`history-data/` 包含受限研究素材，Git 和安装包均排除该目录。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
 
+## 战役与人物行迹
+
+外部图册可在 `layers/milestones.geojson` 添加 `Point`，设置 `layer` 为 `battle`，`dynasty` 对应分期键，`year` 为事件年份。地图只在该年标点，右侧大事列表保留整个分期的条目。搜索或点击同年不同战役时，各自显示对应的地点、解说和出处。可用 `headline`、`site`、`detail` 和对应的 `_en` 字段提供中英文内容。`label` 为离线汉字标注，`aliases` 是别名字符串，`pinyinKeys` 是拼音数组，`source` 是出处文字。
+
+在战役的 `journeys` 数组中列出行迹键。每个键对应 `content/person_profiles.json` 的 `journeyKey` 和 `content/historical_journeys.json` 的 `key`。行迹的 `stops` 按访问顺序排列，每站给出 `year`、`coord`（经度、纬度）、`ancientZh`、`titleZh` 和 `descZh`，可另填 `ancientEn`、`titleEn` 和 `descEn`。
+
+从列表或详情进入人物行迹后，可逐站浏览、自动巡礼或添加对比人物。当前站带深色外圈，金色圆点表示共同地点。两站都有古名时按古名匹配，缺少古名时才按坐标近似匹配。单年行迹随年份切换退出。对比栏中的末站仅表示该行迹最后一条记录。命令行可用 `--person <行迹键> --person-step 1 --compare-person <另一行迹键>`。仓库的自动测试仅使用虚构战役和人物。
+
 ## 历史交通图层
 
 使用外部图册时，可在图层面板切换“历史交通”，从图例选择当年的路线组。点击地图上的线路或短标签可查看整条路线，搜索支持中英文标题、拼音索引、别名和途经地。选中当前时段的路线会保留年份，其他结果跳至选录起年。

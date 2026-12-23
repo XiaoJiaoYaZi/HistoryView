@@ -374,7 +374,7 @@ int main(int argc, char* argv[]) {
         QStringLiteral("history-polity-fill"), QStringLiteral("history-polity-border"),
         QStringLiteral("history-region-border"), QStringLiteral("history-settlements"),
         QStringLiteral("history-capitals"), QStringLiteral("history-passes"), QStringLiteral("history-milestones"),
-        QStringLiteral("history-corridors"), QStringLiteral("history-corridor-labels"), QStringLiteral("history-hydro-lakes"),
+        QStringLiteral("history-milestone-labels"), QStringLiteral("history-corridors"), QStringLiteral("history-corridor-labels"), QStringLiteral("history-hydro-lakes"),
         QStringLiteral("history-hydro-rivers"), QStringLiteral("history-modern-provinces"),
     };
     if (parser.isSet(queryOption)) {

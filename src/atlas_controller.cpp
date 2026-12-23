@@ -69,6 +69,17 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
     return 6371.0 * 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
 }
 
+bool sameStop(const QJsonObject& a, const QJsonObject& b) {
+    const auto nameA = a.value("ancientZh").toString();
+    const auto nameB = b.value("ancientZh").toString();
+    if (!nameA.isEmpty() && !nameB.isEmpty()) return nameA == nameB;
+    const auto x = a.value("coord").toArray(), y = b.value("coord").toArray();
+    if (x.size() != 2 || y.size() != 2) return false;
+    const double dLon = (x.at(0).toDouble() - y.at(0).toDouble()) *
+                        std::cos((x.at(1).toDouble() + y.at(1).toDouble()) * kPi / 360.0);
+    return std::hypot(dLon, x.at(1).toDouble() - y.at(1).toDouble()) < 0.35;
+}
+
 QPair<int, int> stopSpan(const QJsonArray& stops) {
     int first = std::numeric_limits<int>::max();
     int last = std::numeric_limits<int>::min();
@@ -207,6 +218,12 @@ bool corridorActive(const QJsonObject& p, int year) {
     return visibleAtYear(p, year) && p.value("from").toInt(year) <= year && year <= p.value("to").toInt(year);
 }
 
+bool offlineCaption(const QString& label) {
+    return !label.isEmpty() && std::all_of(label.cbegin(), label.cend(), [](QChar ch) {
+        return ch.script() == QChar::Script_Han;
+    });
+}
+
 // Anchor each optional caption to a real waypoint. Its index resolves to the original line on click.
 QJsonObject corridorLabels(const QJsonObject& routes) {
     QJsonArray labels;
@@ -217,9 +234,7 @@ QJsonObject corridorLabels(const QJsonObject& routes) {
         if (geometry.value("type").toString() != "LineString" || points.isEmpty()) continue;
         // The offline map renderer only supplies CJK glyphs. Keep other names in search and cards.
         const auto label = feature.value("properties").toObject().value("label").toString();
-        if (label.isEmpty() || !std::all_of(label.cbegin(), label.cend(), [](QChar ch) {
-                return ch.script() == QChar::Script_Han;
-            })) continue;
+        if (!offlineCaption(label)) continue;
         feature.insert("geometry", QJsonObject{{"type", "Point"}, {"coordinates", points.at(points.size() / 2)}});
         labels.append(feature);
     }
@@ -427,7 +442,13 @@ QJsonObject AtlasController::indexedForYear(const QJsonObject& source, const QSt
             if (!corridorActive(p, year) || (!corridorFocus_.isEmpty() && routeGroup != corridorFocus_)) continue;
             p.insert("_routeGroup", routeGroup);
         } else if (!visibleAtYear(p, year)) continue;
-        if (group == "settlement" && p.value(QStringLiteral("dynasty")).toString() != dynastyKey_) continue;
+        if ((group == "settlement" || group == "milestone") && p.value("dynasty").toString() != dynastyKey_) continue;
+        if (group == "milestone") {
+            if (p.value("layer") == "battle" && p.value("year").toInt() != year) continue;
+            if (!offlineCaption(p.value("label").toString())) p.remove("label");
+            p.remove("journeys");
+            p.remove("pinyinKeys");
+        }
         p.insert(QStringLiteral("_atlasGroup"), group);
         p.insert(QStringLiteral("_atlasIndex"), QString::number(i));
         feature.insert(QStringLiteral("properties"), p);
@@ -440,11 +461,7 @@ QJsonObject AtlasController::indexedForYear(const QJsonObject& source, const QSt
 }
 
 QJsonObject AtlasController::milestonesForYear(int year) const {
-    Q_UNUSED(year);
-    return filtered(milestones_, [this](const QJsonObject& feature) {
-        const QJsonObject p = feature.value(QStringLiteral("properties")).toObject();
-        return p.value(QStringLiteral("dynasty")).toString() == dynastyKey_;
-    });
+    return indexedForYear(milestones_, "milestone", year);
 }
 
 QJsonObject AtlasController::hydroForYear(const QJsonObject& source, int year) const {
@@ -498,6 +515,8 @@ void AtlasController::updateFonts() {
     update(QStringLiteral("history-pass-labels"), profile.region);
     update(QStringLiteral("history-hydro-labels"), profile.detail);
     update(QStringLiteral("history-corridor-labels"), profile.detail);
+    update("history-milestone-labels", profile.detail);
+    update("history-person-labels", profile.detail);
     update(QStringLiteral("history-modern-province-label"),
            fontMode_ == QStringLiteral("classic") ? AtlasFonts::Kai : AtlasFonts::Sans);
     emit fontsChanged();
@@ -531,6 +550,8 @@ void AtlasController::setViewportSize(int width, int height) {
     };
     update(QStringLiteral("history-hydro-labels"), detail);
     update(QStringLiteral("history-corridor-labels"), detail);
+    update("history-milestone-labels", detail);
+    update("history-person-labels", detail);
     update(QStringLiteral("history-settlement-labels"), detail);
     update(QStringLiteral("history-pass-labels"), detail);
     update(QStringLiteral("history-modern-province-label"), detail + 2);
@@ -988,6 +1009,13 @@ void AtlasController::buildStyleJson() {
                      {QStringLiteral("line-opacity"), 0.9},
                      {QStringLiteral("line-dasharray"), QJsonArray{2, 2}}}},
     });
+    // Keep the primary stop visible even if a shared marker covers the inner dot.
+    layers.append(QJsonObject{
+        {"id", "history-person-current"}, {"type", "circle"}, {"source", "atlas-person-overlay"},
+        {"filter", QJsonArray{"==", getProperty("current"), true}},
+        {"paint", QJsonObject{{"circle-radius", 10}, {"circle-color", "rgba(0,0,0,0)"},
+                              {"circle-stroke-width", 2.2}, {"circle-stroke-color", "#422619"}}},
+    });
     layers.append(QJsonObject{
         {QStringLiteral("id"), QStringLiteral("history-topic-route")},
         {QStringLiteral("type"), QStringLiteral("line")},
@@ -1039,6 +1067,19 @@ void AtlasController::buildStyleJson() {
                                  {"text-offset", QJsonArray{0, -0.5}}}, visible(routeLabels))},
         {"paint", QJsonObject{{"text-color", routeColor}, {"text-halo-color", "#fff4de"}, {"text-halo-width", 1.4}}},
     });
+
+    const auto pointLabels = [&](const QString& id, const QString& source, const QString& color) {
+        layers.append(QJsonObject{
+            {"id", id}, {"type", "symbol"}, {"source", source},
+            {"filter", QJsonArray{"has", "label"}},
+            {"layout", layerOptions({{"text-field", getProperty("label")}, {"text-font", fontStack(id)},
+                                     {"text-size", labelSizes_.value(id)}, {"text-anchor", "bottom"},
+                                     {"text-offset", QJsonArray{0, -0.8}}}, visible(id))},
+            {"paint", labelPaint(color, "#fff4de", 1.5)},
+        });
+    };
+    pointLabels("history-milestone-labels", "atlas-milestones", "#86291c");
+    pointLabels("history-person-labels", "atlas-person-overlay", "#392821");
 
     const auto settlementLabels = [&](const QString& id, bool capital) {
         auto layout = labelLayout(labelSizes_.value(id), fontStack(id));
@@ -1463,7 +1504,7 @@ bool AtlasController::applyYear(int year, bool flight) {
     update("atlas-corridor-labels", corridorLabels(routes));
     update("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
     update(QStringLiteral("atlas-settlements"), indexedForYear(settlements_, QStringLiteral("settlement"), year_));
-    if (dynastyChanged) update(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
+    update(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
     update(QStringLiteral("atlas-hydro-rivers"), indexedForYear(hydroRivers_, QStringLiteral("river"), year_));
     update(QStringLiteral("atlas-hydro-lakes"), hydroForYear(hydroLakes_, year_));
     update(QStringLiteral("atlas-hydro-paleo"), hydroForYear(hydroPaleo_, year_));
@@ -1484,6 +1525,8 @@ bool AtlasController::applyYear(int year, bool flight) {
         emit hoverInfoChanged();
         emit sourceUpdated(QStringLiteral("atlas-hover-highlight"), sourceParams(emptyCollection()));
     }
+    if (personActive_ && personRangeStart() == personRangeEnd() && personRangeStart() != 0 && year_ != personRangeStart())
+        closePerson();
     if (personActive_ && !comparePeople_.isEmpty()) {
         refreshPersonCompare();
         updatePersonOverlay();
@@ -1542,7 +1585,7 @@ void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
                   QStringLiteral("history-capital-labels"), QStringLiteral("history-passes"),
                   QStringLiteral("history-pass-labels")};
     } else if (group == QStringLiteral("milestones")) {
-        layers = {QStringLiteral("history-milestones")};
+        layers = {QStringLiteral("history-milestones"), QStringLiteral("history-milestone-labels")};
     } else if (group == QStringLiteral("corridors")) {
         layers = {QStringLiteral("history-corridors"), QStringLiteral("history-corridors-focus-casing"),
                   QStringLiteral("history-corridors-focus"), QStringLiteral("history-corridor-labels")};
@@ -1636,10 +1679,40 @@ QString AtlasController::eraLabelForYear(int year, bool english) const {
     return eraName + chineseYearNumber(yearInEra) + QStringLiteral("年");
 }
 
+// A year can contain several battles. Translations on each record disambiguate them.
+QPair<QString, QString> AtlasController::eventEnglish(const QJsonObject& p) const {
+    const auto key = p.value("dynasty").toString() + ':' + QString::number(p.value("year").toInt());
+    const auto fallback = enLocale_.value("milestones").toObject().value(key).toArray();
+    auto headline = p.value("headline_en").toString();
+    auto site = p.value("site_en").toString();
+    if (headline.isEmpty() && !fallback.isEmpty()) headline = fallback.at(0).toString();
+    if (site.isEmpty() && fallback.size() > 1) site = fallback.at(1).toString();
+    return {headline, site};
+}
+
+QVariantList AtlasController::journeyLinks(const QJsonArray& keys) const {
+    QVariantList links;
+    for (const auto& key : keys) {
+        if (!key.isString() || !std::any_of(journeys_.cbegin(), journeys_.cend(), [&](const QJsonValue& item) {
+                const auto journey = item.toObject();
+                return journey.value("key") == key && !journey.value("stops").toArray().isEmpty();
+            })) continue;
+        for (const auto& value : personProfiles_) {
+            const auto profile = value.toObject();
+            if (profile.value("journeyKey") != key) continue;
+            links.append(QVariantMap{{"key", key.toString()}, {"zh", profile.value("zh").toString()},
+                                     {"en", profile.value("en").toString()}});
+            break;
+        }
+    }
+    return links;
+}
+
 void AtlasController::rebuildChronicleEvents() {
     QVector<QVariantMap> events;
-    for (const QJsonValue& value : milestones_.value(QStringLiteral("features")).toArray()) {
-        const QJsonObject feature = value.toObject();
+    const auto features = milestones_.value("features").toArray();
+    for (int i = 0; i < features.size(); ++i) {
+        const auto feature = features.at(i).toObject();
         const QJsonObject p = feature.value(QStringLiteral("properties")).toObject();
         if (p.value(QStringLiteral("dynasty")).toString() != dynastyKey_) continue;
         const int eventYear = p.value(QStringLiteral("year")).toInt();
@@ -1655,20 +1728,15 @@ void AtlasController::rebuildChronicleEvents() {
             if (!volumes.isEmpty()) part += volumes.join(QStringLiteral("、"));
             sourceParts << part;
         }
-        const QJsonArray englishMilestone =
-            enLocale_.value(QStringLiteral("milestones"))
-                .toObject()
-                .value(dynastyKey_ + QStringLiteral(":") + QString::number(eventYear))
-                .toArray();
-        const QString headlineEn = englishMilestone.size() > 0
-                                       ? englishMilestone.at(0).toString()
-                                       : p.value(QStringLiteral("headline_en")).toString();
-        const QString siteEn = englishMilestone.size() > 1
-                                   ? englishMilestone.at(1).toString()
-                                   : p.value(QStringLiteral("site_en")).toString();
+        const auto [headlineEn, siteEn] = eventEnglish(p);
         const QString eventSource = p.value(QStringLiteral("source")).toString();
         events.append(QVariantMap{
             {QStringLiteral("year"), eventYear},
+            {"mapIndex", i},
+            {"battle", p.value("layer") == "battle"},
+            {"detail", p.value("detail").toString()},
+            {"detailEn", p.value("detail_en").toString()},
+            {"journeys", journeyLinks(p.value("journeys").toArray())},
             {QStringLiteral("headline"), p.value(QStringLiteral("headline")).toString()},
             {QStringLiteral("site"), p.value(QStringLiteral("site")).toString()},
             {QStringLiteral("source"),
@@ -1682,7 +1750,7 @@ void AtlasController::rebuildChronicleEvents() {
                  .toVariantList()},
         });
     }
-    std::sort(events.begin(), events.end(), [](const QVariantMap& a, const QVariantMap& b) {
+    std::stable_sort(events.begin(), events.end(), [](const QVariantMap& a, const QVariantMap& b) {
         return a.value(QStringLiteral("year")).toInt() < b.value(QStringLiteral("year")).toInt();
     });
     chronicleEvents_.clear();
@@ -1708,7 +1776,7 @@ void AtlasController::refreshActiveMilestone() {
             for (int i = 0; i < chronicleEvents_.size(); ++i) {
                 const int eventYear = chronicleEvents_.at(i).toMap().value(QStringLiteral("year")).toInt();
                 if (eventYear == year_) exact = i;
-                if (eventYear <= year_) latest = i;
+                if (eventYear <= year_ && !chronicleEvents_.at(i).toMap().value("battle").toBool()) latest = i;
             }
             chosen = exact >= 0 ? exact : latest;
         }
@@ -2090,15 +2158,10 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         if (!detail.isEmpty()) lines << detail;
         appendSiteEvents(title, properties.value(QStringLiteral("title_en")).toString());
     } else if (!headline.isEmpty()) {
-        kind = tr(QStringLiteral("大事"), QStringLiteral("Event"));
-        const QString enKey = properties.value(QStringLiteral("dynasty")).toString() +
-                              QLatin1Char(':') + QString::number(properties.value(QStringLiteral("year")).toInt());
-        const QJsonArray enMilestone =
-            enLocale_.value(QStringLiteral("milestones")).toObject().value(enKey).toArray();
-        cardTitle = english && enMilestone.size() > 0 ? enMilestone.at(0).toString() : headline;
-        const QString site = english && enMilestone.size() > 1
-                                 ? enMilestone.at(1).toString()
-                                 : properties.value(QStringLiteral("site")).toString();
+        kind = layer == "battle" ? tr("战役", "Battle") : tr("大事", "Event");
+        const auto [headlineEn, siteEn] = eventEnglish(QJsonObject::fromVariantMap(properties));
+        cardTitle = localize(headline, headlineEn);
+        const auto site = localize(properties.value("site").toString(), siteEn);
         const QString year = yearValue(QStringLiteral("year"));
         subtitle = year;
         if (!site.isEmpty()) {
@@ -2108,12 +2171,14 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         const QString dynasty = dynastyName(properties.value(QStringLiteral("dynasty")).toString());
         if (!dynasty.isEmpty())
             lines << tr(QStringLiteral("所属时期：%1"), QStringLiteral("Period: %1")).arg(dynasty);
-        const QString source = sourceText(properties.value(QStringLiteral("dynasty")).toString(),
-                                          properties.value(QStringLiteral("year")).toInt());
+        const auto detail = localize(properties.value("detail").toString(), properties.value("detail_en").toString());
+        if (!detail.isEmpty()) lines << detail;
+        QString source = properties.value("source").toString();
+        if (source.isEmpty()) source = sourceText(properties.value("dynasty").toString(), properties.value("year").toInt());
         if (!source.isEmpty())
             lines << tr(QStringLiteral("出处：%1"), QStringLiteral("Source: %1")).arg(source);
     } else if (!key.isEmpty() && properties.contains(QStringLiteral("summary"))) {
-        kind = tr(QStringLiteral("交通"), QStringLiteral("Route"));
+        kind = properties.value("kind").toString() == "wall" ? tr("长城", "Great Wall") : tr("交通", "Route");
         cardTitle = localize(title, properties.value(QStringLiteral("title_en")).toString());
         subtitle = layer == "corridor" ? tr("线路示意", "Schematic route") : localize(properties.value("kind").toString());
         lines << localize(properties.value("summary").toString(), properties.value("summary_en").toString());
@@ -2210,6 +2275,7 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
     card.insert(QStringLiteral("subtitle"), subtitle);
     card.insert(QStringLiteral("body"), lines.join(QLatin1Char('\n')));
     card.insert(QStringLiteral("properties"), properties);
+    if (layer == "battle") card.insert("journeys", journeyLinks(QJsonArray::fromVariantList(properties.value("journeys").toList())));
     const QJsonValue eventYear = QJsonValue::fromVariant(properties.value(QStringLiteral("year")));
     if (eventYear.isDouble()) card.insert(QStringLiteral("year"), eventYear.toInt());
     return card;
@@ -2221,13 +2287,15 @@ QJsonObject AtlasController::mapRecord(const QString& group, int index, int year
     else if (group == "pass") source = &passes_;
     else if (group == "river") source = &hydroRivers_;
     else if (group == "corridor") source = &corridors_;
+    else if (group == "milestone") source = &milestones_;
     if (!source) return {};
     const auto features = source->value("features").toArray();
     if (index < 0 || index >= features.size()) return {};
     const auto feature = features.at(index).toObject();
     const auto props = feature.value("properties").toObject();
     if (group == "corridor" ? !corridorActive(props, year) : !visibleAtYear(props, year)) return {};
-    if (group == "settlement") {
+    if (group == "milestone" && props.value("layer") == "battle" && props.value("year").toInt() != year) return {};
+    if (group == "settlement" || group == "milestone") {
         QString dynasty = dynastyKey_;
         if (year != year_) {
             dynasty.clear();
@@ -2253,12 +2321,19 @@ bool AtlasController::openMapResult(const QVariantMap& result) {
     setYear(year);
     if (year_ != year) return false;
     closePlaceTrace();
+    closePerson();
+    if (group == "milestone") setLayerGroupVisible("milestones", true);
     if (group == "corridor") {
         if (!corridorFocus_.isEmpty() && corridorFocus_ != corridorGroupForProperties(feature.value("properties").toObject()))
             clearCorridorFocus();
         setLayerGroupVisible("corridors", true);
     }
-    selectFeatures({feature.toVariantMap()});
+    auto hit = feature.toVariantMap();
+    auto properties = hit.value("properties").toMap();
+    properties.insert("_atlasGroup", group);
+    properties.insert("_atlasIndex", index);
+    hit.insert("properties", properties);
+    selectFeatures({hit});
     return !selection_.isEmpty();
 }
 
@@ -2270,7 +2345,7 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         const QVariantMap properties = hit.value(QStringLiteral("properties")).toMap();
         int score = 1;
         if (properties.contains(QStringLiteral("ancient"))) score = 4;
-        else if (properties.contains(QStringLiteral("headline"))) score = 4;
+        else if (properties.contains(QStringLiteral("headline"))) score = 5;
         else if (properties.contains(QStringLiteral("range_zh"))) score = 4;
         else if (properties.value("_atlasGroup").toString() == "river" ||
                  properties.value("_atlasGroup").toString() == "corridor") score = 3;
@@ -2291,6 +2366,7 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
             bool ok = false;
             const int index = properties.value(QStringLiteral("_atlasIndex")).toInt(&ok);
             if (!ok) continue;
+            if (properties.value("_atlasGroup").toString() == "milestone" && territoryOnly_) continue;
             feature = mapRecord(properties.value("_atlasGroup").toString(), index, year_);
             if (feature.isEmpty()) continue;
             if (properties.value("_atlasGroup").toString() == "corridor" && !corridorFocus_.isEmpty() &&
@@ -2306,6 +2382,8 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         }
         QVariantMap card = describeHit(fullProperties);
         if (card.isEmpty()) continue;
+        if (properties.value("_atlasGroup").toString() == "milestone" && layer == "battle")
+            card.insert("milestoneIndex", properties.value("_atlasIndex").toInt());
         card.insert(QStringLiteral("geometry"), geometry);
         bestScore = score;
         best = card;
@@ -2315,6 +2393,15 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
 
 void AtlasController::selectFeatures(const QVariantList& hits) {
     const QVariantMap card = pickHit(hits);
+    if (card.contains("milestoneIndex")) {
+        for (int i = 0; i < chronicleEvents_.size(); ++i) {
+            if (chronicleEvents_.at(i).toMap().value("mapIndex") != card.value("milestoneIndex")) continue;
+            forcedMilestoneIndex_ = i;
+            milestoneDismissed_ = false;
+            refreshActiveMilestone();
+            break;
+        }
+    }
     if (card == selection_) return;
     selection_ = card;
     appendPlaceGenealogy(selection_);
@@ -2834,21 +2921,14 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
                       person.value(QStringLiteral("courtesyEn")).toString()),
             personKey);
     }
-    for (const QJsonValue& value : milestones_.value(QStringLiteral("features")).toArray()) {
-        const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
+    const auto events = milestones_.value("features").toArray();
+    for (int i = 0; i < events.size(); ++i) {
+        const auto p = events.at(i).toObject().value("properties").toObject();
         const QString headline = p.value(QStringLiteral("headline")).toString();
         const QString site = p.value(QStringLiteral("site")).toString();
-        const QString enKey = p.value(QStringLiteral("dynasty")).toString() + QLatin1Char(':') +
-                              QString::number(p.value(QStringLiteral("year")).toInt());
-        const QJsonArray enMilestone =
-            enLocale_.value(QStringLiteral("milestones")).toObject().value(enKey).toArray();
-        const QString headlineEn = enMilestone.size() > 0
-                                       ? enMilestone.at(0).toString()
-                                       : p.value(QStringLiteral("headline_en")).toString();
-        const QString siteEn = enMilestone.size() > 1
-                                   ? enMilestone.at(1).toString()
-                                   : p.value(QStringLiteral("site_en")).toString();
-        bool match = matches(headline) || matches(site) || matches(headlineEn) || matches(siteEn);
+        const auto [headlineEn, siteEn] = eventEnglish(p);
+        bool match = matches(headline) || matches(site) || matches(headlineEn) || matches(siteEn) ||
+                     matches(p.value("aliases").toString());
         if (!match && pinyinQuery) {
             for (const QJsonValue& key : p.value(QStringLiteral("pinyinKeys")).toArray()) {
                 if (key.toString().contains(pinyinNeedle)) {
@@ -2858,8 +2938,13 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
             }
         }
         if (!match) continue;
-        add(QStringLiteral("事件"), localized(headline, headlineEn),
-            p.value(QStringLiteral("year")).toInt(), localized(site, siteEn));
+        const int year = p.value("year").toInt();
+        if (p.value("layer") == "battle") {
+            const auto date = english ? QString::number(std::abs(year)) + (year < 0 ? " BCE" : " CE") : formatYear(year);
+            add("战役", localized(headline, headlineEn), year, date + " · " + localized(site, siteEn), {}, {}, "milestone", i);
+        } else {
+            add("事件", localized(headline, headlineEn), year, localized(site, siteEn));
+        }
     }
     QHash<QString, int> firstYears;
     for (const auto& value : dynasties_) {
@@ -2917,7 +3002,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         const auto date = [english](int y) {
             return english ? QString::number(std::abs(y)) + (y < 0 ? " BCE" : " CE") : formatYear(y);
         };
-        add("交通", localized(title, en), corridorActive(p, year_) ? year_ : first,
+        add(p.value("kind") == "wall" ? "长城" : "交通", localized(title, en), corridorActive(p, year_) ? year_ : first,
             date(first) + " — " + date(last), {}, {}, "corridor", i);
     }
     const auto rivers = hydroRivers_.value("features").toArray();
@@ -2982,6 +3067,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         {QStringLiteral("名关"), QStringLiteral("Pass")},
         {QStringLiteral("水系"), QStringLiteral("Water")},
         {QStringLiteral("交通"), QStringLiteral("Route")},
+        {"战役", "Battle"}, {"长城", "Great Wall"},
         {QStringLiteral("政区"), QStringLiteral("Region")},
         {QStringLiteral("州道"), QStringLiteral("Prefecture")},
     };
@@ -3510,19 +3596,10 @@ void AtlasController::refreshPersonCompare() {
         for (const QJsonValue& currentValue : personStops_) {
             const QJsonObject current = currentValue.toObject();
             const QString currentName = current.value(QStringLiteral("ancientZh")).toString();
-            const QJsonArray currentCoord = current.value(QStringLiteral("coord")).toArray();
             for (const QJsonValue& stopValue : stops) {
                 const QJsonObject stop = stopValue.toObject();
-                const QString stopName = stop.value(QStringLiteral("ancientZh")).toString();
-                const QJsonArray stopCoord = stop.value(QStringLiteral("coord")).toArray();
-                bool match = !currentName.isEmpty() && currentName == stopName;
-                if (!match && currentCoord.size() == 2 && stopCoord.size() == 2) {
-                    const double dLon = (currentCoord.at(0).toDouble() - stopCoord.at(0).toDouble()) *
-                                        std::cos(currentCoord.at(1).toDouble() * kPi / 180.0);
-                    const double dLat = currentCoord.at(1).toDouble() - stopCoord.at(1).toDouble();
-                    match = std::sqrt(dLon * dLon + dLat * dLat) < 0.35;
-                }
-                if (!match) continue;
+                if (!sameStop(current, stop)) continue;
+                const QString stopName = stop.value("ancientZh").toString();
                 const QString label = stopName.isEmpty() ? currentName : stopName;
                 if (!label.isEmpty() && !shared.contains(label)) shared << label;
                 break;
@@ -3538,6 +3615,7 @@ void AtlasController::refreshPersonCompare() {
             {QStringLiteral("stopTitle"), stopTitle},
             {QStringLiteral("stopTitleEn"), stopTitleEn},
             {QStringLiteral("stopYear"), currentStop.value(QStringLiteral("year")).toInt()},
+            {"singleYear", sessionSpan.first == sessionSpan.second && stops.size() > 1},
             {QStringLiteral("spanStart"), sessionSpan.first},
             {QStringLiteral("spanEnd"), sessionSpan.second},
             {QStringLiteral("shared"), shared},
@@ -3684,6 +3762,7 @@ void AtlasController::openPerson(const QString& key, int stopIndex) {
 
     stopPersonPlayback();
     stopPlayback();
+    closePlaceTrace();
     clearSelection();
     clearHover();
     comparePeople_ = QJsonArray{};
@@ -3753,24 +3832,12 @@ QJsonObject AtlasController::personOverlayData() const {
     QJsonArray features;
     QJsonArray routeCoordinates;
     const auto isSharedStop = [this](const QJsonObject& stop) {
-        const QString stopName = stop.value(QStringLiteral("ancientZh")).toString();
-        const QJsonArray stopCoord = stop.value(QStringLiteral("coord")).toArray();
-        for (const QJsonValue& currentValue : personStops_) {
-            const QJsonObject current = currentValue.toObject();
-            if (!stopName.isEmpty() &&
-                current.value(QStringLiteral("ancientZh")).toString() == stopName)
-                return true;
-            const QJsonArray currentCoord = current.value(QStringLiteral("coord")).toArray();
-            if (stopCoord.size() == 2 && currentCoord.size() == 2) {
-                const double dLon = (stopCoord.at(0).toDouble() - currentCoord.at(0).toDouble()) *
-                                    std::cos(stopCoord.at(1).toDouble() * kPi / 180.0);
-                const double dLat = stopCoord.at(1).toDouble() - currentCoord.at(1).toDouble();
-                if (std::sqrt(dLon * dLon + dLat * dLat) < 0.35) return true;
-            }
-        }
+        for (const auto& current : personStops_)
+            if (sameStop(current.toObject(), stop)) return true;
         return false;
     };
-    for (const QJsonValue& value : personStops_) {
+    for (int i = 0; i < personStops_.size(); ++i) {
+        const auto value = personStops_.at(i);
         const QJsonArray coord = value.toObject().value(QStringLiteral("coord")).toArray();
         if (coord.size() == 2) routeCoordinates.append(coord);
         if (coord.size() != 2) continue;
@@ -3793,8 +3860,10 @@ QJsonObject AtlasController::personOverlayData() const {
              QJsonObject{
                  {QStringLiteral("kind"), QStringLiteral("stop")},
                  {QStringLiteral("title"), stop.value(QStringLiteral("titleZh")).toString()},
+                 {"label", offlineCaption(stop.value("ancientZh").toString()) ? stop.value("ancientZh") : QJsonValue(QJsonValue::Undefined)},
                  {QStringLiteral("year"), stop.value(QStringLiteral("year")).toInt()},
-                 {QStringLiteral("active"), stop == personStops_.at(personStopIndex_).toObject()},
+                 {QStringLiteral("active"), i == personStopIndex_},
+                 {"current", i == personStopIndex_},
                  {QStringLiteral("color"), stopColor},
              }},
         });
@@ -3854,6 +3923,7 @@ QJsonObject AtlasController::personOverlayData() const {
                      {QStringLiteral("kind"), QStringLiteral("stop")},
                      {QStringLiteral("title"), stop.value(QStringLiteral("titleZh")).toString()},
                      {QStringLiteral("year"), stop.value(QStringLiteral("year")).toInt()},
+                     {"label", offlineCaption(stop.value("ancientZh").toString()) ? stop.value("ancientZh") : QJsonValue(QJsonValue::Undefined)},
                      {QStringLiteral("active"), stopIndex == compareIndex},
                      {QStringLiteral("color"), compareColor},
                  }},
@@ -4096,14 +4166,8 @@ void AtlasController::buildQuizQuestions(const QString& mode) {
         const QString headline = p.value(QStringLiteral("headline")).toString();
         const QString dynasty = p.value(QStringLiteral("dynasty")).toString();
         if (headline.isEmpty() || dynasty.isEmpty() || dynasty == dynastyKey_) continue;
-        const QJsonArray enMilestone =
-            enLocale_.value(QStringLiteral("milestones"))
-                .toObject()
-                .value(dynasty + QLatin1Char(':') + QString::number(p.value(QStringLiteral("year")).toInt()))
-                .toArray();
         events.append(QJsonObject{{QStringLiteral("headline"), headline},
-                                  {QStringLiteral("headlineEn"),
-                                   enMilestone.size() > 0 ? enMilestone.at(0).toString() : QString()},
+                                  {QStringLiteral("headlineEn"), eventEnglish(p).first},
                                   {QStringLiteral("dynasty"), dynasty}});
     }
     shuffle(events);
@@ -4569,6 +4633,10 @@ static QVariantMap featureBounds(const QJsonObject& collection,
     if (east < west) return {};
     return {{QStringLiteral("west"), west}, {QStringLiteral("south"), south},
             {QStringLiteral("east"), east}, {QStringLiteral("north"), north}};
+}
+
+QVariantMap AtlasController::personBounds() const {
+    return featureBounds(personOverlayData(), [](const QJsonObject&) { return true; });
 }
 
 QVariantMap AtlasController::legendBounds(const QString& group) const {

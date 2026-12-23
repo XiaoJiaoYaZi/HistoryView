@@ -61,6 +61,7 @@ class AtlasController final : public QObject {
     Q_PROPERTY(QVariantMap hoverInfo READ hoverInfo NOTIFY hoverInfoChanged)
     Q_PROPERTY(bool personActive READ personActive NOTIFY personChanged)
     Q_PROPERTY(QVariantMap personInfo READ personInfo NOTIFY personChanged)
+    Q_PROPERTY(QVariantMap personBounds READ personBounds NOTIFY personChanged)
     Q_PROPERTY(QVariantMap personStop READ personStop NOTIFY personChanged)
     Q_PROPERTY(int personStopIndex READ personStopIndex NOTIFY personChanged)
     Q_PROPERTY(int personStopCount READ personStopCount NOTIFY personChanged)
@@ -194,6 +195,7 @@ public:
     bool personActive() const { return personActive_; }
     QVariantMap personInfo() const { return personInfo_; }
     QVariantMap personStop() const;
+    QVariantMap personBounds() const;
     int personStopIndex() const { return personStopIndex_; }
     int personStopCount() const { return static_cast<int>(personStops_.size()); }
     bool personPlaying() const { return personPlaying_; }
@@ -263,6 +265,8 @@ private:
     void updateFonts();
     QJsonArray fontStack(const QString& layer) const;
     void buildTimeline();
+    QPair<QString, QString> eventEnglish(const QJsonObject& p) const;
+    QVariantList journeyLinks(const QJsonArray& keys) const;
     void rebuildChronicleEvents();
     void refreshActiveMilestone();
     void rebuildLegend();

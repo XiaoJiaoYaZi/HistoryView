@@ -8,6 +8,7 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <functional>
 
 class SettlementTest final : public QObject {
     Q_OBJECT
@@ -71,6 +72,32 @@ private slots:
                            "from":1400,"to":1420,"summary":"Crossing","aliases":"Fir Pass"}}
         ]})") > 0);
         routes.close();
+        const auto writeFixture = [this](const QString& path, const QByteArray& bytes) {
+            QFile file(dir.filePath(path));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(writeFixture("layers/milestones.geojson", R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","geometry":{"type":"Point","coordinates":[117,31]},
+             "properties":{"layer":"battle","year":1419,"dynasty":"isles","headline":"星港之战","label":"星港",
+                 "headline_en":"Star Harbor","site_en":"West shore","detail_en":"A landing","source":"Log book",
+                 "pinyinKeys":["xinggang"],"journeys":["ada","ben"]}},
+            {"type":"Feature","geometry":{"type":"Point","coordinates":[118,31]},
+             "properties":{"layer":"battle","year":1419,"dynasty":"isles","headline":"月湾之战","label":"月湾",
+                 "headline_en":"Moon Bay","journeys":["ben"]}}
+        ]})"));
+        QVERIFY(writeFixture("content/person_profiles.json", R"([
+            {"key":"ada","journeyKey":"ada","zh":"甲","en":"Ada"},
+            {"key":"ben","journeyKey":"ben","zh":"乙","en":"Ben"}
+        ])"));
+        QVERIFY(writeFixture("content/historical_journeys.json", R"([
+            {"key":"ada","titleZh":"甲行记","color":"#155e74","stops":[
+                {"coord":[117,31],"year":1419,"ancientZh":"星港","titleZh":"星港"},
+                {"coord":[118,31],"year":1419,"ancientZh":"月湾","titleZh":"月湾"}]},
+            {"key":"ben","titleZh":"乙行记","color":"#8d3125","stops":[
+                {"coord":[117,31.1],"year":1419,"ancientZh":"北岸","titleZh":"北岸"},
+                {"coord":[118,31],"year":1419,"ancientZh":"月湾","titleZh":"月湾"},
+                {"coord":[119,30],"year":1419,"ancientZh":"南岸","titleZh":"南岸"}]}
+        ])"));
     }
 
     void datedNamesAndCapitalStatus() {
@@ -194,6 +221,80 @@ private slots:
         QCOMPARE(atlas.selection()["title"].toString(), "Pine Road");
     }
 
+    void sameYearBattlesAndJourneys() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1418, QSize(1280, 800), &error), qPrintable(error));
+        QCOMPARE(atlas.activeMilestoneIndex(), -1);
+        QJsonArray events, overlay;
+        connect(&atlas, &AtlasController::sourceUpdated, this, [&](const QString& id, const QVariantMap& params) {
+            if (id != "atlas-milestones" && id != "atlas-person-overlay") return;
+            const auto data = QJsonDocument::fromJson(params.value("data").toByteArray()).object();
+            (id == "atlas-milestones" ? events : overlay) = data["features"].toArray();
+        });
+        atlas.setLayerGroupVisible("milestones", false);
+        const auto matches = atlas.search("xinggang");
+        QCOMPARE(matches.size(), 1);
+        QVERIFY(atlas.openMapResult(matches.first().toMap()));
+        QCOMPARE(atlas.year(), 1419);
+        QVERIFY(!atlas.territoryOnly());
+        QCOMPARE(events.size(), 2);
+        QCOMPARE(atlas.selection()["title"].toString(), "星港之战");
+        QCOMPARE(atlas.activeMilestoneIndex(), 0);
+        QCOMPARE(atlas.selection()["journeys"].toList().size(), 2);
+        const auto hit = events.first().toObject().toVariantMap();
+        atlas.setLocale("en");
+        const auto other = atlas.search("Moon Bay");
+        QCOMPARE(other.size(), 1);
+        QVERIFY(atlas.openMapResult(other.first().toMap()));
+        QCOMPARE(atlas.activeMilestoneIndex(), 1);
+        QCOMPARE(atlas.selection()["title"].toString(), "Moon Bay");
+        atlas.selectFeatures({hit});
+        QCOMPARE(atlas.activeMilestoneIndex(), 0);
+        QCOMPARE(atlas.selection()["title"].toString(), "Star Harbor");
+        QVERIFY(atlas.selection()["subtitle"].toString().contains("West shore"));
+        QVERIFY(atlas.selection()["body"].toString().contains("A landing"));
+        QVERIFY(atlas.selection()["body"].toString().contains("Log book"));
+        atlas.setLayerGroupVisible("milestones", false);
+        atlas.selectFeatures({hit});
+        QVERIFY(atlas.selection().isEmpty());
+        atlas.setLayerGroupVisible("milestones", true);
+        atlas.openPerson("ada");
+        QCOMPARE(atlas.personStopIndex(), 0);
+        const auto activeStop = [&]() {
+            QStringList current;
+            for (const auto& feature : overlay) {
+                const auto props = feature.toObject()["properties"].toObject();
+                if (props["current"].toBool()) current << props["title"].toString();
+            }
+            return current;
+        };
+        QCOMPARE(activeStop(), QStringList{"星港"});
+        atlas.togglePersonPlayback();
+        QTRY_COMPARE(atlas.personStopIndex(), 1);
+        QCOMPARE(activeStop(), QStringList{"月湾"});
+        atlas.stepPerson(-1);
+        QCOMPARE(atlas.personStopIndex(), 0);
+        QVERIFY(!atlas.personPlaying());
+        atlas.addComparePerson("ben");
+        QCOMPARE(atlas.personCompare().size(), 1);
+        QCOMPARE(activeStop(), QStringList{"星港"});
+        QCOMPARE(atlas.personCompare().first().toMap()["shared"].toStringList(), QStringList{"月湾"});
+        QCOMPARE(atlas.personBounds()["east"].toDouble(), 119.0);
+        QStringList shared;
+        for (const auto& feature : overlay) {
+            const auto props = feature.toObject()["properties"].toObject();
+            if (props["kind"] == "shared") shared << props["title"].toString();
+        }
+        QCOMPARE(shared, QStringList{"月湾"});
+        atlas.setYear(1420);
+        QVERIFY(events.isEmpty() && overlay.isEmpty());
+        QVERIFY(!atlas.personActive());
+        QCOMPARE(atlas.activeMilestoneIndex(), -1);
+        atlas.selectFeatures({hit});
+        QVERIFY(atlas.selection().isEmpty());
+    }
+
     void searchInMapWindow() {
         AtlasController atlas;
         QString error;
@@ -249,6 +350,25 @@ private slots:
         QTRY_COMPARE(atlas.year(), 1400);
         QCOMPARE(atlas.selection()["title"].toString(), "Amber Road West");
         QTRY_VERIFY(visible(31, 115) && visible(32, 118) && visible(29, 121));
+        input->forceActiveFocus();
+        input->setProperty("text", "xinggang");
+        QTRY_COMPARE(window->property("searchResults").toList().size(), 1);
+        QTest::keyClick(window.data(), Qt::Key_Return);
+        QTRY_COMPARE(atlas.selection()["title"].toString(), "星港之战");
+        std::function<QQuickItem*(QQuickItem*)> findButton = [&](QQuickItem* item) -> QQuickItem* {
+            if (!item->isVisible()) return nullptr;
+            if (item->objectName() == "journey-ada") return item;
+            for (auto* child : item->childItems())
+                if (auto* button = findButton(child)) return button;
+            return nullptr;
+        };
+        QTRY_VERIFY(findButton(window->contentItem()));
+        auto* button = findButton(window->contentItem());
+        const auto center = button->mapToScene(button->boundingRect().center()).toPoint();
+        QTest::mouseClick(window.data(), Qt::LeftButton, Qt::NoModifier, center);
+        QTRY_VERIFY(atlas.personActive());
+        QCOMPARE(atlas.personInfo()["key"].toString(), "ada");
+        QTRY_VERIFY(visible(31, 117) && visible(31, 118));
     }
 };
 
