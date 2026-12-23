@@ -1,0 +1,11 @@
+[
+  {
+    "key": "isles", "title": "云屿列岛", "tint": "#537f80",
+    "fromYear": 1300, "toYear": 1599, "focusYear": 1415,
+    "summary": "虚构示例。拖动时间轴跨过 1450 年，观察两地边界的变化。",
+    "phases": [
+      {"until": 1450, "snap": "early", "overview": "两地以山脊为界。"},
+      {"until": 1600, "snap": "late", "overview": "东部港湾并入青屿。"}
+    ]
+  }
+]

@@ -1,0 +1,14 @@
+# 数据与授权说明
+
+本项目的原创应用代码和 `examples/demo` 虚构示例按仓库的 [Apache License 2.0](LICENSE) 提供。第三方代码和二进制依赖沿用[各自的许可](thirdparty/mapnative/licenses/)，字体及其许可见[字体目录](src/fonts/README.md)。
+
+## 仓库包含什么
+
+`examples/demo` 只有手工绘制的虚构多边形和演示文字。构建时生成其余空图层，供离线启动和测试。示例中的地名、边界和事件没有历史或现实地理含义。
+
+## 外部数据
+
+- 历史快照、真实地名索引、现代行政区、世界轮廓、地形和录音均须另行取得。请将本地资料放在 `history-data/` 或仓库外。可选世界轮廓位于外部目录的 `layers/world_countries.geojson`，自备数据的署名可写入 `manifest.json` 的 `attribution` 字段。
+- [CHGIS V6 官方条款](https://chgis.fas.harvard.edu/data/chgis/v6/) 限定学术研究用途并禁止再分发。不能依据本项目的许可证发布 CHGIS、Hartwell 或相关衍生边界。删除 `prefecture` 图层也不能证明其余几何独立于受限来源。
+- 本地转换脚本仅供有权使用相应资料的研究者使用。请分别核实江山时序、DataV、地形、音频及其他来源的许可。署名和格式转换不会授予再分发权。
+- 请勿将研究资料、导出结果或授权通信加入提交、附件、构建产物或公开下载。向 GitHub 发布数据、将数据放进移动应用、通过 TestFlight 或 App Store 分发是不同的使用范围，须逐项核实。

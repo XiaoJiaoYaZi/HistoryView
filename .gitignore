@@ -1,0 +1,21 @@
+/build*/
+/out/
+/history-data/
+/node_modules/
+/.idea/
+/.vscode/
+*.user
+*.db
+*.db-*
+
+# External atlases and correspondence
+/converted/
+/upstream/
+/scripts/history-*.json
+*.eml
+*.msg
+*.mbtiles
+*.gpkg
+*.geojson
+!/examples/demo/snapshots/early.geojson
+!/examples/demo/snapshots/late.geojson

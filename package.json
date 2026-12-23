@@ -1,0 +1,5 @@
+{
+  "name": "history-view-tests",
+  "private": true,
+  "devDependencies": { "pngjs": "7.0.0" }
+}

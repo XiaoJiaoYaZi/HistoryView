@@ -1,0 +1,9 @@
+<RCC>
+    <qresource prefix="/history">
+        <file>qml/HistoryWindow.qml</file>
+        <file>qml/PanelScroll.qml</file>
+        <file>qml/AtlasMusic.qml</file>
+        <file>qml/AtlasTabs.qml</file>
+        <file>qml/Timeline.qml</file>
+    </qresource>
+</RCC>

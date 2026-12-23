@@ -1,0 +1,42 @@
+# HistoryView 历史舆图
+
+Windows Qt Quick 独立应用。直接打开根目录的 `CMakeLists.txt` 或运行以下脚本。编译只使用本仓库的 `thirdparty/mapnative`、Qt 和编译工具，不需要 MapNative 源码、Vulkan SDK 或单独的 `.spv` 文件。
+
+## 构建与运行
+
+使用 Windows x64、Qt 6.11.1 MinGW 64 位套件（Quick、OpenGL、Network、Multimedia，测试需要 Test，朗读可选 TextToSpeech）、MinGW 13.1.0、CMake 3.25+ 和 Ninja。默认 Qt 在 `D:\Qt\6.11.1\mingw_64`，可通过 `QTDIR` 和 `MINGW_BIN` 指定其他安装位置。将 CMake 和自定义的 Ninja 路径加入 PATH。
+
+```bat
+scripts\build.cmd
+scripts\history-view.cmd --year 1415
+```
+
+首次启动会显示虚构的「云屿列岛」。拖动时间轴跨过 1450 年，可以看见青屿与赤湾之间的边界变化。演示无需下载地图，真实底图、历史资料和音频均未随仓库发布。请先阅读[数据与授权说明](DATA-LICENSE.md)。
+
+如有获准本地使用的兼容数据，将 `converted` 目录放到 `history-data/converted`，或指定 `--history-data`、`MAPNATIVE_HISTORY_DATA`（兼容 `MAPBOX_HISTORY_DATA`）。转换步骤、字体、快捷操作和命令行参数见[使用说明](src/README.md)。`history-data/` 包含受限研究素材，Git 和安装包均排除该目录。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
+
+## 验证与打包
+
+默认测试用虚构样例验证时间轴交互与跨时期渲染。在 CMake 配置前运行 `npm ci` 安装 `pngjs`，可增加 OpenGL 与 Vulkan 截图对比。仅编译应用可加 `-DBUILD_TESTING=OFF`。
+
+如需运行依赖特定研究资料的控制器和界面回归，配置时传 `scripts\build.cmd -DHISTORY_DATA_DIR=路径`，或使用默认的 `history-data/converted`。这些测试依赖完整的研究版本，含拼音和现代事件扩展。测试目录不会加入安装包。
+
+```bat
+npm ci
+scripts\build.cmd -DBUILD_TESTING=ON
+scripts\test.cmd
+powershell -ExecutionPolicy Bypass -File scripts\package-history.ps1
+```
+
+安装目录为 `build-qt6/history-install`，包含 Qt 运行库、插件、地图 DLL、九款字体和随附声明。运行 `bin/mapnative-history.exe` 默认也可以体验虚构示例。安装包仅供本地验证，对外发行前需复核第三方组件、地图和数据授权。
+
+## 更新地图依赖
+
+`thirdparty/mapnative` 是 Windows x64 Release 二进制包。`libmapnative-quick.a` 包含 `MapItem` 和桌面缓存设置，`libqmapnative.dll.a` 是 `libqmapnative.dll` 的导入库，`shaderc_shared.dll` 供 Vulkan 进程内编译着色器。`cmake` 目录导出 `MapNative::mapnative-quick` 和 `MapNative::qmapnative`，并检查 Qt 与编译器版本。相关许可见 [MapNative 及其依赖](thirdparty/mapnative/licenses/) 和[字体说明](src/fonts/README.md)。
+
+仅在升级库时，进入单独的 MapNative 仓库，在已配置 Qt 6、Quick、OpenGL 和 Vulkan 的 Release 构建目录中执行以下命令。将安装前缀改为实际的 HistoryView 路径。更新后重新构建并运行测试，将库、头文件、CMake 和许可一起提交。
+
+```powershell
+cmake --build build-qt6 --target mapnative-quick --parallel 4
+cmake --install build-qt6 --component MapNativeQuick --prefix E:/HistoryView/thirdparty/mapnative
+```

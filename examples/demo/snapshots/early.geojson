@@ -1,0 +1,7 @@
+{
+  "type": "FeatureCollection", "bbox": [-30, -21, 23, 17],
+  "features": [
+    {"type": "Feature", "properties": {"layer": "polity", "title": "青屿", "label": "青屿", "anchor": [-6, 1], "tint": "#429b8c"}, "geometry": {"type": "Polygon", "coordinates": [[[-14, 1], [-12, -4], [-9, -5], [-6, -9], [-1, -10], [2, -8], [-3, -4], [1, 2], [-1, 5], [3, 9], [-3, 11], [-5, 8], [-11, 7], [-10, 4], [-14, 1]]]}},
+    {"type": "Feature", "properties": {"layer": "polity", "title": "赤湾", "label": "赤湾", "anchor": [9, 0], "tint": "#cf7245"}, "geometry": {"type": "Polygon", "coordinates": [[[3, 9], [-1, 5], [1, 2], [-3, -4], [2, -8], [6, -10], [8, -7], [13, -6], [12, -2], [16, 1], [10, 4], [11, 7], [6, 6], [3, 9]]]}}
+  ]
+}

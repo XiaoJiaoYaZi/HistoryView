@@ -1,0 +1,7 @@
+* text=auto
+*.a binary
+*.dll binary
+*.ttf binary
+*.otf binary
+*.cmd text eol=crlf
+thirdparty/mapnative/licenses/*.license -whitespace
