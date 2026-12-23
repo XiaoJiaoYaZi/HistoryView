@@ -67,7 +67,9 @@ for (const line of sums) {
   if (!match) throw new Error(`invalid checksum line ${line}`);
   const file = path.join(atlas, match[2].replaceAll('/', path.sep));
   if (!fs.existsSync(file)) throw new Error(`checksum file missing ${match[2]}`);
-  const digest = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  let bytes = fs.readFileSync(file);
+  if (/\.(md|json|geojson|txt)$/i.test(file)) bytes = Buffer.from(bytes.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
+  const digest = crypto.createHash('sha256').update(bytes).digest('hex');
   if (digest !== match[1]) throw new Error(`checksum mismatch ${match[2]}`);
 }
 
