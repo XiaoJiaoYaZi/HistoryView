@@ -38,6 +38,8 @@ class AtlasController final : public QObject {
     Q_PROPERTY(int minYear READ minYear CONSTANT)
     Q_PROPERTY(int maxYear READ maxYear CONSTANT)
     Q_PROPERTY(QString styleJson READ styleJson NOTIFY styleJsonChanged)
+    Q_PROPERTY(bool hasTerrain READ hasTerrain CONSTANT)
+    Q_PROPERTY(bool historicalBoundaries READ historicalBoundaries CONSTANT)
     Q_PROPERTY(QString attribution READ attribution CONSTANT)
     Q_PROPERTY(QString error READ error CONSTANT)
     Q_PROPERTY(double centerLatitude READ centerLatitude CONSTANT)
@@ -171,6 +173,8 @@ public:
     int minYear() const { return minYear_; }
     int maxYear() const { return maxYear_; }
     QString styleJson() const { return styleJson_; }
+    bool hasTerrain() const { return hasTerrain_ || hasTerrainTiles_; }
+    bool historicalBoundaries() const { return manifest_.value("historicalBoundaries").toBool(true); }
     QString attribution() const { return attribution_; }
     QString error() const { return error_; }
     double centerLatitude() const { return centerLatitude_; }

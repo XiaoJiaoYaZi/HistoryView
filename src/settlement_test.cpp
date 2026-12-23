@@ -51,6 +51,13 @@ private slots:
              "properties":{"name":"Tidewater North","layer":"river","appear":1420}}
         ]})") > 0);
         water.close();
+        QFile lakes(dir.filePath("layers/hydro_lakes.geojson"));
+        QVERIFY(lakes.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(lakes.write(R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[119,30],[120,31],[121,30],[119,30]]]},
+             "properties":{"name":"Mirror Lake","layer":"lake","remark":"Modern reference"}}
+        ]})") > 0);
+        lakes.close();
         QFile passes(dir.filePath("layers/passes.geojson"));
         QVERIFY(passes.open(QIODevice::WriteOnly | QIODevice::Truncate));
         QVERIFY(passes.write(R"({"type":"FeatureCollection","features":[
@@ -180,6 +187,25 @@ private slots:
         QCOMPARE(visibility.size(), 0);
     }
 
+    void referenceWater() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1451, QSize(1000, 680), &error), qPrintable(error));
+        const auto found = atlas.search("Mirror Lake");
+        QCOMPARE(found.size(), 1);
+        const auto result = found.first().toMap();
+        QCOMPARE(result.value("year").toInt(), 1451);
+        QCOMPARE(result.value("mapGroup").toString(), "lake");
+        atlas.setLayerGroupVisible("hydro", false);
+        QSignalSpy visibility(&atlas, &AtlasController::layerVisibilityChanged);
+        QVERIFY(atlas.openMapResult(result));
+        QCOMPARE(atlas.year(), 1451);
+        QVERIFY(visibility.contains({QString("history-hydro-lakes"), true}));
+        QCOMPARE(atlas.selectionBounds().value("west").toDouble(), 119.0);
+        QVERIFY(atlas.selection().value("body").toString().contains("Modern reference"));
+        QCOMPARE(atlas.search("Mill Farm").first().toMap().value("year").toInt(), 1400);
+    }
+
     void datedRoutes() {
         AtlasController atlas;
         QString error;
@@ -282,11 +308,14 @@ private slots:
         QCOMPARE(atlas.personCompare().first().toMap()["shared"].toStringList(), QStringList{"月湾"});
         QCOMPARE(atlas.personBounds()["east"].toDouble(), 119.0);
         QStringList shared;
+        QStringList captions;
         for (const auto& feature : overlay) {
             const auto props = feature.toObject()["properties"].toObject();
+            if (props.contains("label")) captions << props["label"].toString();
             if (props["kind"] == "shared") shared << props["title"].toString();
         }
         QCOMPARE(shared, QStringList{"月湾"});
+        QCOMPARE(captions.count("月湾"), 1);
         atlas.setYear(1420);
         QVERIFY(events.isEmpty() && overlay.isEmpty());
         QVERIFY(!atlas.personActive());
@@ -343,6 +372,13 @@ private slots:
         };
         // The reading dock shifts the camera. Check both endpoints in the usable viewport.
         QTRY_VERIFY(map->zoom() > 7.0 && visible(31, 119) && visible(32, 120));
+        input->forceActiveFocus();
+        input->setProperty("text", "Mirror Lake");
+        QTRY_COMPARE(window->property("searchResults").toList().size(), 1);
+        QTest::keyClick(window.data(), Qt::Key_Return);
+        QTRY_COMPARE(atlas.selection()["title"].toString(), "Mirror Lake");
+        QCOMPARE(atlas.year(), 1420);
+        QTRY_VERIFY(visible(30, 119) && visible(30, 121) && visible(31, 120));
         input->forceActiveFocus();
         input->setProperty("text", "Lime Bay");
         QTRY_COMPARE(window->property("searchResults").toList().size(), 1);

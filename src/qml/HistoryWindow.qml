@@ -185,7 +185,7 @@ Window {
         Qt.callLater(function() {
             const bounds = atlas.selectionBounds;
             if (bounds.west === undefined) return;
-            if (result.mapGroup !== "river" && result.mapGroup !== "corridor") {
+            if (result.mapGroup !== "river" && result.mapGroup !== "lake" && result.mapGroup !== "corridor") {
                 legendPanel.fly(bounds);
                 return;
             }
@@ -1170,7 +1170,8 @@ Window {
                 model: [
                     { key: "polities", label: "历史疆域", initial: true },
                     { key: "regions", label: "州道政区", initial: true },
-                    { key: "hydro", label: "山川水系", initial: true },
+                    { key: "terrain", label: window.tr("地形晕渲", "Shaded relief"), initial: true },
+                    { key: "hydro", label: window.tr("河流湖泊", "Rivers and lakes"), initial: true },
                     { key: "settlements", label: "古地名", initial: true },
                     { key: "milestones", label: "重大事件", initial: true },
                     { key: "corridors", label: window.tr("交通与长城", "Routes and walls"), initial: true },
@@ -1184,13 +1185,16 @@ Window {
                     width: layerColumn.width
                     height: 27
                     color: "transparent"
+                    visible: modelData.key === "terrain" ? atlas.hasTerrain
+                             : atlas.historicalBoundaries || ["hydro", "settlements", "milestones", "corridors"].includes(modelData.key)
                     id: layerRow
                     property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly : modelData.initial
                     Connections {
                         target: atlas
-                        enabled: modelData.key === "corridors"
+                        enabled: modelData.key === "corridors" || modelData.key === "hydro"
                         function onLayerVisibilityChanged(layer, visible) {
-                            if (layer === "history-corridors") layerRow.checked = visible;
+                            if ((modelData.key === "corridors" && layer === "history-corridors") ||
+                                (modelData.key === "hydro" && layer === "history-hydro-rivers")) layerRow.checked = visible;
                         }
                     }
 
