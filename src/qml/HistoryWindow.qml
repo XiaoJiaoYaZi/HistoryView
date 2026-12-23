@@ -1323,6 +1323,42 @@ Window {
                                                                                  : layerButton.y + layerButton.height + 8))
     }
 
+    component RelatedLinks: Column {
+        required property var links
+        width: parent.width
+        spacing: 6
+        visible: links.length > 0
+        Repeater {
+            model: parent.links
+            delegate: Rectangle {
+                required property var modelData
+                width: parent.width
+                height: relatedTitle.implicitHeight + 14
+                radius: 6
+                color: relatedArea.pressed ? "#314e48" : "#45665d"
+                Text {
+                    id: relatedTitle
+                    anchors.centerIn: parent
+                    width: parent.width - 20
+                    text: (modelData.mapGroup === "settlement" ? window.tr("城址", "Site") : window.tr("战役", "Battle"))
+                          + "   " + window.eventYearText(modelData.year) + " · "
+                          + window.choose(modelData.title, modelData.titleEn) + "   ›"
+                    color: "#fff7e6"
+                    font.family: window.uiFont
+                    font.pixelSize: window.px(13)
+                    wrapMode: Text.Wrap
+                }
+                MouseArea {
+                    id: relatedArea
+                    objectName: "related-" + modelData.mapGroup + "-" + modelData.year
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: window.locateResult(modelData)
+                }
+            }
+        }
+    }
+
     component JourneyLinks: Flow {
         required property var links
         width: parent.width
@@ -1499,6 +1535,7 @@ Window {
                         wrapMode: Text.Wrap
                         color: "#4b3724"
                     }
+                    RelatedLinks { links: eventRow.active ? (eventRow.modelData.relatedRecords || []) : [] }
                     JourneyLinks { links: eventRow.active ? (eventRow.modelData.journeys || []) : [] }
                     Text {
                         visible: eventRow.active && !!eventRow.modelData.source
@@ -1742,6 +1779,7 @@ Window {
                 font.pixelSize: window.bodySize
                 wrapMode: Text.WordWrap
             }
+            RelatedLinks { links: atlas.selection.relatedRecords || [] }
             Rectangle {
                 width: parent.width
                 visible: (atlas.selection.body || "").length > 0

@@ -42,11 +42,11 @@ private slots:
         QVERIFY(layer.open(QIODevice::WriteOnly));
         QVERIFY(layer.write(R"({"type":"FeatureCollection","features":[
             {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
-             "properties":{"dynasty":"isles","ancient":"East Bay","capital":true,
+             "properties":{"dynasty":"isles","ancient":"East Bay","capital":true,"seatId":11,
                            "recordStart":1300,"recordEnd":1419,"appear":1300,"vanish":1419,"from":1300,"to":1418}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
              "properties":{"dynasty":"isles","ancient":"East Bay","capital":true,
-                           "affiliation":"青岛邦","province":"星州","adminPath":"青岛邦 · 星州 · 海郡",
+                           "seatId":11,"affiliation":"青岛邦","province":"星州","adminPath":"青岛邦 · 星州 · 海郡",
                            "role":"郡治","adminEvidence":"沿革推定","adminNote":"据岛志。",
                            "recordStart":1300,"recordEnd":1419,"appear":1419,"vanish":1420,"from":1419,"to":1419}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
@@ -100,10 +100,10 @@ private slots:
             {"type":"Feature","geometry":{"type":"Point","coordinates":[117,31]},
              "properties":{"layer":"battle","year":1419,"dynasty":"isles","headline":"星港之战","label":"星港",
                  "headline_en":"Star Harbor","site_en":"West shore","detail_en":"A landing","source":"Log book",
-                 "pinyinKeys":["xinggang"],"journeys":["ada","ben"]}},
+                 "relatedSeatId":11,"relatedSeatYear":1418,"pinyinKeys":["xinggang"],"journeys":["ada","ben"]}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[118,31]},
              "properties":{"layer":"battle","year":1419,"dynasty":"isles","headline":"月湾之战","label":"月湾",
-                 "headline_en":"Moon Bay","journeys":["ben"]}}
+                 "relatedSeatId":11,"relatedSeatYear":1418,"headline_en":"Moon Bay","journeys":["ben"]}}
         ]})"));
         QVERIFY(writeFixture("content/person_profiles.json", R"([
             {"key":"ada","journeyKey":"ada","zh":"甲","en":"Ada"},
@@ -290,6 +290,31 @@ private slots:
         QCOMPARE(atlas.selection()["title"].toString(), "Pine Road");
     }
 
+    void datedSiteLinks() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1419, QSize(1280, 800), &error), qPrintable(error));
+        const auto roles = atlas.search("郡治");
+        QCOMPARE(roles.size(), 1);
+        QVERIFY(atlas.openMapResult(roles.first().toMap()));
+        QVERIFY(!atlas.selection().contains("relatedRecords"));
+        atlas.setLocale("en");
+        QVERIFY(atlas.openMapResult(atlas.search("Moon Bay").first().toMap()));
+        const auto sites = atlas.selection()["relatedRecords"].toList();
+        QCOMPARE(sites.size(), 1);
+        QVERIFY(sites.first().toMap()["title"].toString().contains("East Bay"));
+        QVERIFY(atlas.openMapResult(sites.first().toMap()));
+        QCOMPARE(atlas.year(), 1418);
+        QVERIFY(!atlas.selection()["body"].toString().contains("青岛邦"));
+        const auto links = atlas.selection()["relatedRecords"].toList();
+        QCOMPARE(links.size(), 2);
+        QVERIFY(links.last().toMap()["titleEn"].toString().contains("Moon Bay"));
+        QVERIFY(atlas.openMapResult(links.last().toMap()));
+        QCOMPARE(atlas.year(), 1419);
+        QCOMPARE(atlas.activeMilestoneIndex(), 1);
+        QCOMPARE(atlas.selection()["title"].toString(), "Moon Bay");
+    }
+
     void sameYearBattlesAndJourneys() {
         AtlasController atlas;
         QString error;
@@ -434,17 +459,28 @@ private slots:
         QTRY_COMPARE(window->property("searchResults").toList().size(), 1);
         QTest::keyClick(window.data(), Qt::Key_Return);
         QTRY_COMPARE(atlas.selection()["title"].toString(), "星港之战");
+        QString target;
         std::function<QQuickItem*(QQuickItem*)> findButton = [&](QQuickItem* item) -> QQuickItem* {
             if (!item->isVisible()) return nullptr;
-            if (item->objectName() == "journey-ada") return item;
+            if (item->objectName() == target) return item;
             for (auto* child : item->childItems())
                 if (auto* button = findButton(child)) return button;
             return nullptr;
         };
-        QTRY_VERIFY(findButton(window->contentItem()));
-        auto* button = findButton(window->contentItem());
-        const auto center = button->mapToScene(button->boundingRect().center()).toPoint();
-        QTest::mouseClick(window.data(), Qt::LeftButton, Qt::NoModifier, center);
+        const auto clickLink = [&](const QString& name) {
+            target = name;
+            QTRY_VERIFY(findButton(window->contentItem()));
+            auto* button = findButton(window->contentItem());
+            const auto center = button->mapToScene(button->boundingRect().center()).toPoint();
+            QTest::mouseClick(window.data(), Qt::LeftButton, Qt::NoModifier, center);
+        };
+        clickLink("related-settlement-1418");
+        QTRY_COMPARE(atlas.year(), 1418);
+        QTRY_COMPARE(atlas.selection()["title"].toString(), "East Bay");
+        clickLink("related-milestone-1419");
+        QTRY_COMPARE(atlas.year(), 1419);
+        QTRY_COMPARE(atlas.selection()["title"].toString(), "星港之战");
+        clickLink("journey-ada");
         QTRY_VERIFY(atlas.personActive());
         QCOMPARE(atlas.personInfo()["key"].toString(), "ada");
         QTRY_VERIFY(visible(31, 117) && visible(31, 118));

@@ -27,7 +27,11 @@ scripts\history-view.cmd --year 1415
 
 `adminPath` 用 ` · ` 分隔政权、州、郡、县等已知层级，支持连写或分层搜索。`adminEvidence`、`adminNote` 和 `role` 显示在详情里。离线地图的 `label` 使用纯汉字。某一年有单独考证时，按 `appear`（含）与 `vanish`（不含）分割原记录，只给对应时段设置隶属信息。各段保留同一浏览分期内原记录的 `recordStart` 和 `recordEnd`（两端均含），便于按地名搜索时优先选择当前年份。
 
+有 `adminPath` 的点位还可按 `role` 和 `affiliation` 搜索。例如可把一组待考的记录设为独立的灰色图例项，并在 `adminNote` 说明原因。
+
 ## 战役与人物行迹
+
+战役可用 `relatedSeatId` 指定城址的正整数 `seatId`，用 `relatedSeatYear` 指定打开该城址的年份。客户端只在目标年份找到唯一匹配时提供城址按钮。指定年份的城址详情会列出对应的战事，点击即可切换到战役发生年。城址和战役可以共用坐标，关联只依据显式编号与年份。
 
 外部图册可在 `layers/milestones.geojson` 添加 `Point`，设置 `layer` 为 `battle`，`dynasty` 对应分期键，`year` 为事件年份。地图只在该年标点，右侧大事列表保留整个分期的条目。搜索或点击同年不同战役时，各自显示对应的地点、解说和出处。可用 `headline`、`site`、`detail` 和对应的 `_en` 字段提供中英文内容。`label` 为离线汉字标注，`aliases` 是别名字符串，`pinyinKeys` 是拼音数组，`source` 是出处文字。
 

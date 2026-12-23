@@ -272,6 +272,7 @@ private:
     void buildTimeline();
     QPair<QString, QString> eventEnglish(const QJsonObject& p) const;
     QVariantList journeyLinks(const QJsonArray& keys) const;
+    QVariantList relatedRecords(const QVariantMap& properties) const;
     void rebuildChronicleEvents();
     void refreshActiveMilestone();
     void rebuildLegend();

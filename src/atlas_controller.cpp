@@ -1721,6 +1721,32 @@ QVariantList AtlasController::journeyLinks(const QJsonArray& keys) const {
     return links;
 }
 
+// Battles sometimes share a marker with a town. Only link an explicit ID and dated
+// segment, since names and coordinates can repeat across different settlements.
+QVariantList AtlasController::relatedRecords(const QVariantMap& properties) const {
+    const bool battle = properties.value("layer") == "battle";
+    if (!battle && !properties.contains("ancient")) return {};
+    const int seatId = properties.value(battle ? "relatedSeatId" : "seatId").toInt();
+    if (seatId <= 0) return {};
+    const auto group = battle ? QStringLiteral("settlement") : QStringLiteral("milestone");
+    const auto targets = (battle ? settlements_ : milestones_).value("features").toArray();
+    QVariantList links;
+    for (int i = 0; i < targets.size(); ++i) {
+        const auto p = targets.at(i).toObject().value("properties").toObject();
+        if (p.value(battle ? "seatId" : "relatedSeatId").toInt() != seatId) continue;
+        if (!battle && (p.value("layer") != "battle" || p.value("relatedSeatYear").toInt() != year_)) continue;
+        const int year = battle ? properties.value("relatedSeatYear").toInt() : p.value("year").toInt();
+        if (!year || year < minYear_ || year > maxYear_ || mapRecord(group, i, year).isEmpty()) continue;
+        const auto title = p.value(battle ? "ancient" : "headline").toString();
+        if (title.isEmpty()) continue;
+        const auto en = battle ? p.value("ancient_en").toString() : eventEnglish(p).first;
+        links.append(QVariantMap{{"mapGroup", group}, {"mapIndex", i}, {"year", year},
+                                 {"title", title}, {"titleEn", en}});
+    }
+    if (battle && links.size() > 1) return {};
+    return links;
+}
+
 void AtlasController::rebuildChronicleEvents() {
     QVector<QVariantMap> events;
     const auto features = milestones_.value("features").toArray();
@@ -1750,6 +1776,7 @@ void AtlasController::rebuildChronicleEvents() {
             {"detail", p.value("detail").toString()},
             {"detailEn", p.value("detail_en").toString()},
             {"journeys", journeyLinks(p.value("journeys").toArray())},
+            {"relatedRecords", relatedRecords(p.toVariantMap())},
             {QStringLiteral("headline"), p.value(QStringLiteral("headline")).toString()},
             {QStringLiteral("site"), p.value(QStringLiteral("site")).toString()},
             {QStringLiteral("source"),
@@ -2299,6 +2326,8 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
     card.insert(QStringLiteral("body"), lines.join(QLatin1Char('\n')));
     card.insert(QStringLiteral("properties"), properties);
     if (layer == "battle") card.insert("journeys", journeyLinks(QJsonArray::fromVariantList(properties.value("journeys").toList())));
+    const auto links = relatedRecords(properties);
+    if (!links.isEmpty()) card.insert("relatedRecords", links);
     const QJsonValue eventYear = QJsonValue::fromVariant(properties.value(QStringLiteral("year")));
     if (eventYear.isDouble()) card.insert(QStringLiteral("year"), eventYear.toInt());
     return card;
@@ -2997,7 +3026,9 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         const QString ancientEn = p.value(QStringLiteral("ancient_en")).toString();
         const QString modernEn = p.value(QStringLiteral("modern_en")).toString();
         const auto path = p.value("adminPath").toString();
-        const bool byAdmin = !path.isEmpty() && (matches(path) || matches(QString(path).remove(" · ")));
+        const bool byAdmin = !path.isEmpty() && (matches(path) || matches(QString(path).remove(" · ")) ||
+                                                 matches(p.value("role").toString()) ||
+                                                 matches(p.value("affiliation").toString()));
         const bool byName = matches(ancient) || matches(modern) || matches(ancientEn) || matches(modernEn)
                             || pinyinMatch(ancient) || pinyinMatch(modern);
         if (!byAdmin && !byName) continue;
