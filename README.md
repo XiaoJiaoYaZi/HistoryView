@@ -15,6 +15,12 @@ scripts\history-view.cmd --year 1415
 
 如有获准本地使用的兼容数据，将 `converted` 目录放到 `history-data/converted`，或指定 `--history-data`、`MAPNATIVE_HISTORY_DATA`（兼容 `MAPBOX_HISTORY_DATA`）。转换步骤、字体、快捷操作和命令行参数见[使用说明](src/README.md)。`history-data/` 包含受限研究素材，Git 和安装包均排除该目录。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
 
+## 历史交通图层
+
+使用外部图册时，可在图层面板切换“历史交通”，从图例选择当年的路线组。点击地图上的线路或短标签可查看整条路线，搜索支持中英文标题、拼音索引、别名和途经地。选中当前时段的路线会保留年份，其他结果跳至选录起年。
+
+`layers/corridors.geojson` 使用 GeoJSON `LineString`。每条记录提供 `layer`（`corridor`）、唯一 `key`、`kind`、`title`、`summary` 和包含首尾的整数年份 `from`、`to`。公元前年份为负值，跳过零年。可选 `title_en`、`summary_en`、`via`、`aliases`、`label` 和 `content/name_pinyin.json` 中以标题为键的拼音。离线地图只为纯汉字短标签生成标注，取线路中间的一个折点放置。`kind` 可用 `canal`、`wall`、`sea` 或 `road`。陆路按 `key` 区分以 `silk` 开头的丝路、`zhidao` 和其他古驿道。
+
 ## 验证与打包
 
 默认测试用虚构样例验证时间轴交互与跨时期渲染。在 CMake 配置前运行 `npm ci` 安装 `pngjs`，可增加 OpenGL 与 Vulkan 截图对比。仅编译应用可加 `-DBUILD_TESTING=OFF`。

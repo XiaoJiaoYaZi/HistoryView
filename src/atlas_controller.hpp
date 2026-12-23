@@ -266,6 +266,8 @@ private:
     void rebuildChronicleEvents();
     void refreshActiveMilestone();
     void rebuildLegend();
+    void refreshCorridorSources();
+    QVariantMap corridorBounds(const QString& group) const;
     QString corridorGroupForProperties(const QJsonObject& properties) const;
     QVector<QPair<int, bool>> autoplayStops() const;
     QVector<int> stepYears() const;

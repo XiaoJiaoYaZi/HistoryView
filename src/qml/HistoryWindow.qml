@@ -146,7 +146,7 @@ Window {
         "history-polity-fill", "history-polity-border", "history-region-border",
         "history-prefecture-fill", "history-prefecture-border",
         "history-settlements", "history-capitals", "history-passes", "history-milestones",
-        "history-corridors", "history-hydro-lakes", "history-hydro-rivers",
+        "history-corridors", "history-corridor-labels", "history-hydro-lakes", "history-hydro-rivers",
         "history-modern-provinces"
     ]
 
@@ -156,15 +156,19 @@ Window {
         Qt.callLater(function() {
             const bounds = atlas.selectionBounds;
             if (bounds.west === undefined) return;
-            if (result.mapGroup !== "river") {
+            if (result.mapGroup !== "river" && result.mapGroup !== "corridor") {
                 legendPanel.fly(bounds);
                 return;
             }
-            const left = window.adaptive ? 20 : Math.min(map.width * 0.42,
-                            Math.max(titleCard.x + titleCard.width, legendPanel.x + legendPanel.width) + 20);
-            map.flyToBounds(bounds.west, bounds.south, bounds.east, bounds.north, 900,
-                            left, window.panelTop + 18, 32, Math.max(0, map.height - timeline.y) + 32);
+            window.flyToLine(bounds);
         });
+    }
+
+    function flyToLine(bounds) {
+        const left = window.adaptive ? 20 : Math.min(map.width * 0.42,
+                        Math.max(titleCard.x + titleCard.width, legendPanel.x + legendPanel.width) + 20);
+        map.flyToBounds(bounds.west, bounds.south, bounds.east, bounds.north, 900,
+                        left, window.panelTop + 18, 32, Math.max(0, map.height - timeline.y) + 32);
     }
 
     function tr(zh, en) {
@@ -543,8 +547,8 @@ Window {
             elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             visible: searchInput.query.length === 0
-            text: window.tr("搜索时期 / 事件 / 古城 / 名关 / 水系",
-                                "Search periods / events / cities / passes / rivers")
+            text: window.tr("搜索时期、事件、古城、关隘、水系、交通",
+                                "Search places, events or routes")
             color: "#9a8365"
             font.family: window.uiFont
             font.pixelSize: window.bodySize
@@ -1149,7 +1153,7 @@ Window {
                     { key: "hydro", label: "山川水系", initial: true },
                     { key: "settlements", label: "古地名", initial: true },
                     { key: "milestones", label: "重大事件", initial: true },
-                    { key: "corridors", label: "关河丝路", initial: true },
+                    { key: "corridors", label: window.tr("历史交通", "Routes"), initial: true },
                     { key: "ghost", label: "上一阶段残影", initial: true },
                     { key: "modernProvinces", label: "现代省界", initial: true },
                     { key: "modernProvinceNames", label: "现代省名", initial: false },
@@ -1160,7 +1164,15 @@ Window {
                     width: layerColumn.width
                     height: 27
                     color: "transparent"
+                    id: layerRow
                     property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly : modelData.initial
+                    Connections {
+                        target: atlas
+                        enabled: modelData.key === "corridors"
+                        function onLayerVisibilityChanged(layer, visible) {
+                            if (layer === "history-corridors") layerRow.checked = visible;
+                        }
+                    }
 
                     Rectangle {
                         id: checkBox
@@ -1468,7 +1480,7 @@ Window {
                 const bounds = atlas.corridorFocusBounds;
                 if ((atlas.corridorFocus || "").length > 0 && bounds
                     && bounds.west !== undefined) {
-                    legendPanel.fly(bounds);
+                    window.flyToLine(bounds);
                 }
             }
         }
@@ -1775,8 +1787,11 @@ Window {
                 MouseArea {
                     id: focusArea
                     anchors.fill: parent
-                    onClicked: map.fitBounds(atlas.selectionBounds.west, atlas.selectionBounds.south,
-                                             atlas.selectionBounds.east, atlas.selectionBounds.north)
+                    onClicked: {
+                        const bounds = atlas.selectionBounds;
+                        if ((atlas.selection.geometry || {}).type === "LineString") window.flyToLine(bounds);
+                        else map.fitBounds(bounds.west, bounds.south, bounds.east, bounds.north);
+                    }
                 }
             }
             Rectangle {

@@ -57,6 +57,20 @@ private slots:
              "properties":{"title":"Cloud Gate","range_zh":"Hill","displayRange":"1401–1599","appear":1401}}
         ]})") > 0);
         passes.close();
+        QFile routes(dir.filePath("layers/corridors.geojson"));
+        QVERIFY(routes.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(routes.write(R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","geometry":{"type":"LineString","coordinates":[[115,31],[118,32],[121,29]]},
+             "properties":{"kind":"road","key":"silk_a","layer":"corridor","title":"Amber Road West","label":"琥珀道",
+                           "from":1400,"to":1419,"summary":"Long branch","via":"Lime Bay"}},
+            {"type":"Feature","geometry":{"type":"LineString","coordinates":[[118,30],[119,32]]},
+             "properties":{"kind":"road","key":"silk_b","layer":"corridor","title":"Amber Road East","label":"琥珀道",
+                           "from":1420,"to":1425,"summary":"New branch"}},
+            {"type":"Feature","geometry":{"type":"LineString","coordinates":[[118,31],[119,32]]},
+             "properties":{"kind":"road","key":"post","layer":"corridor","title":"Pine Road","label":"松道",
+                           "from":1400,"to":1420,"summary":"Crossing","aliases":"Fir Pass"}}
+        ]})") > 0);
+        routes.close();
     }
 
     void datedNamesAndCapitalStatus() {
@@ -139,6 +153,47 @@ private slots:
         QCOMPARE(visibility.size(), 0);
     }
 
+    void datedRoutes() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1419, QSize(1000, 680), &error), qPrintable(error));
+        const auto sources = QJsonDocument::fromJson(atlas.styleJson().toUtf8()).object()["sources"].toObject();
+        const auto labels = sources["atlas-corridor-labels"]["data"]["features"].toArray();
+        QCOMPARE(labels.size(), 2);
+        QCOMPARE(atlas.legendMeta()["corridors"].toList().size(), 2);
+        auto label = labels.first().toObject().toVariantMap();
+        auto props = label["properties"].toMap();
+        props.remove("from");
+        props.remove("to");
+        label["properties"] = props;
+        atlas.selectFeatures({label});
+        QCOMPARE(atlas.selectionBounds()["west"].toDouble(), 115.0);
+        QVERIFY(atlas.selection()["body"].toString().contains("1400"));
+        QVERIFY(atlas.selection()["body"].toString().contains("Lime Bay"));
+        atlas.toggleCorridorFocus("road");
+        atlas.selectFeatures({label});
+        QVERIFY(atlas.selection().isEmpty());
+        QVERIFY(atlas.openMapResult(atlas.search("Lime Bay").first().toMap()));
+        QVERIFY(atlas.corridorFocus().isEmpty());
+        QCOMPARE(atlas.year(), 1419);
+        atlas.toggleCorridorFocus("silk_land");
+        QCOMPARE(atlas.corridorFocusBounds()["west"].toDouble(), 115.0);
+        atlas.setLocale("en");
+        QCOMPARE(atlas.legendMeta()["focusLabel"].toString(), "Silk Road");
+        atlas.setLocale("zh");
+        atlas.setYear(1420);
+        QCOMPARE(atlas.corridorFocusBounds()["west"].toDouble(), 118.0);
+        atlas.selectFeatures({label});
+        QVERIFY(atlas.selection().isEmpty());
+        QCOMPARE(atlas.search("Amber").first().toMap()["label"].toString(), "Amber Road East");
+        atlas.setYear(1426);
+        QVERIFY(atlas.corridorFocus().isEmpty());
+        QVERIFY(atlas.legendMeta()["corridors"].toList().isEmpty());
+        QVERIFY(atlas.openMapResult(atlas.search("Fir Pass").first().toMap()));
+        QCOMPARE(atlas.year(), 1400);
+        QCOMPARE(atlas.selection()["title"].toString(), "Pine Road");
+    }
+
     void searchInMapWindow() {
         AtlasController atlas;
         QString error;
@@ -187,6 +242,13 @@ private slots:
         };
         // The reading dock shifts the camera. Check both endpoints in the usable viewport.
         QTRY_VERIFY(map->zoom() > 7.0 && visible(31, 119) && visible(32, 120));
+        input->forceActiveFocus();
+        input->setProperty("text", "Lime Bay");
+        QTRY_COMPARE(window->property("searchResults").toList().size(), 1);
+        QTest::keyClick(window.data(), Qt::Key_Return);
+        QTRY_COMPARE(atlas.year(), 1400);
+        QCOMPARE(atlas.selection()["title"].toString(), "Amber Road West");
+        QTRY_VERIFY(visible(31, 115) && visible(32, 118) && visible(29, 121));
     }
 };
 

@@ -203,6 +203,29 @@ bool visibleAtYear(const QJsonObject& properties, int year) {
     return true;
 }
 
+bool corridorActive(const QJsonObject& p, int year) {
+    return visibleAtYear(p, year) && p.value("from").toInt(year) <= year && year <= p.value("to").toInt(year);
+}
+
+// Anchor each optional caption to a real waypoint. Its index resolves to the original line on click.
+QJsonObject corridorLabels(const QJsonObject& routes) {
+    QJsonArray labels;
+    for (const auto& value : routes.value("features").toArray()) {
+        auto feature = value.toObject();
+        const auto geometry = feature.value("geometry").toObject();
+        const auto points = geometry.value("coordinates").toArray();
+        if (geometry.value("type").toString() != "LineString" || points.isEmpty()) continue;
+        // The offline map renderer only supplies CJK glyphs. Keep other names in search and cards.
+        const auto label = feature.value("properties").toObject().value("label").toString();
+        if (label.isEmpty() || !std::all_of(label.cbegin(), label.cend(), [](QChar ch) {
+                return ch.script() == QChar::Script_Han;
+            })) continue;
+        feature.insert("geometry", QJsonObject{{"type", "Point"}, {"coordinates", points.at(points.size() / 2)}});
+        labels.append(feature);
+    }
+    return {{"type", "FeatureCollection"}, {"features", labels}};
+}
+
 QJsonObject layerOptions(QJsonObject layout, bool visible) {
     layout.insert(QStringLiteral("visibility"),
                   visible ? QStringLiteral("visible") : QStringLiteral("none"));
@@ -389,15 +412,7 @@ QString AtlasController::corridorGroupForProperties(const QJsonObject& propertie
 }
 
 QJsonObject AtlasController::corridorsForYear(int year) const {
-    return filtered(corridors_, [this, year](const QJsonObject& feature) {
-        const QJsonObject p = feature.value(QStringLiteral("properties")).toObject();
-        const QJsonValue from = p.value(QStringLiteral("from"));
-        const QJsonValue to = p.value(QStringLiteral("to"));
-        if (from.isDouble() && year < from.toInt()) return false;
-        if (to.isDouble() && year > to.toInt()) return false;
-        if (!corridorFocus_.isEmpty() && corridorGroupForProperties(p) != corridorFocus_) return false;
-        return true;
-    });
+    return indexedForYear(corridors_, QStringLiteral("corridor"), year);
 }
 
 QJsonObject AtlasController::indexedForYear(const QJsonObject& source, const QString& group, int year) const {
@@ -407,7 +422,11 @@ QJsonObject AtlasController::indexedForYear(const QJsonObject& source, const QSt
     for (qsizetype i = 0; i < features.size(); ++i) {
         auto feature = features.at(i).toObject();
         auto p = feature.value(QStringLiteral("properties")).toObject();
-        if (!visibleAtYear(p, year)) continue;
+        if (group == "corridor") {
+            const auto routeGroup = corridorGroupForProperties(p);
+            if (!corridorActive(p, year) || (!corridorFocus_.isEmpty() && routeGroup != corridorFocus_)) continue;
+            p.insert("_routeGroup", routeGroup);
+        } else if (!visibleAtYear(p, year)) continue;
         if (group == "settlement" && p.value(QStringLiteral("dynasty")).toString() != dynastyKey_) continue;
         p.insert(QStringLiteral("_atlasGroup"), group);
         p.insert(QStringLiteral("_atlasIndex"), QString::number(i));
@@ -478,6 +497,7 @@ void AtlasController::updateFonts() {
     update(QStringLiteral("history-settlement-labels"), profile.detail);
     update(QStringLiteral("history-pass-labels"), profile.region);
     update(QStringLiteral("history-hydro-labels"), profile.detail);
+    update(QStringLiteral("history-corridor-labels"), profile.detail);
     update(QStringLiteral("history-modern-province-label"),
            fontMode_ == QStringLiteral("classic") ? AtlasFonts::Kai : AtlasFonts::Sans);
     emit fontsChanged();
@@ -510,6 +530,7 @@ void AtlasController::setViewportSize(int width, int height) {
         if (!styleJson_.isEmpty()) emit layerTextSizeChanged(id, size);
     };
     update(QStringLiteral("history-hydro-labels"), detail);
+    update(QStringLiteral("history-corridor-labels"), detail);
     update(QStringLiteral("history-settlement-labels"), detail);
     update(QStringLiteral("history-pass-labels"), detail);
     update(QStringLiteral("history-modern-province-label"), detail + 2);
@@ -529,9 +550,10 @@ void AtlasController::buildStyleJson() {
     addSource(QStringLiteral("atlas-world"), worldCountries_);
     addSource(QStringLiteral("atlas-labels"), labelData());
     addSource(QStringLiteral("atlas-ghost"), ghostData());
-    addSource(QStringLiteral("atlas-corridors"), corridorsForYear(year_));
-    addSource(QStringLiteral("atlas-corridors-focus"),
-              corridorFocus_.isEmpty() ? emptyCollection() : corridorsForYear(year_));
+    const auto routes = corridorsForYear(year_);
+    addSource("atlas-corridors", routes);
+    addSource("atlas-corridor-labels", corridorLabels(routes));
+    addSource("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
     addSource(QStringLiteral("atlas-settlements"), indexedForYear(settlements_, QStringLiteral("settlement"), year_));
     addSource(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
     addSource(QStringLiteral("atlas-hydro-rivers"), indexedForYear(hydroRivers_, QStringLiteral("river"), year_));
@@ -721,82 +743,6 @@ void AtlasController::buildStyleJson() {
     });
 
     layers.append(QJsonObject{
-        {QStringLiteral("id"), QStringLiteral("history-corridors")},
-        {QStringLiteral("type"), QStringLiteral("line")},
-        {QStringLiteral("source"), QStringLiteral("atlas-corridors")},
-        {QStringLiteral("layout"),
-         layerOptions(QJsonObject{{QStringLiteral("line-join"), QStringLiteral("round")},
-                                  {QStringLiteral("line-cap"), QStringLiteral("round")}},
-                      visible(QStringLiteral("history-corridors")))},
-        {QStringLiteral("paint"),
-         QJsonObject{
-             {QStringLiteral("line-color"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("kind")),
-                         QStringLiteral("wall"), QStringLiteral("#5a3826"),
-                         QStringLiteral("canal"), QStringLiteral("#1f6f8b"),
-                         QStringLiteral("road"), QStringLiteral("#9a5b13"),
-                         QStringLiteral("sea"), QStringLiteral("#235789"),
-                         QStringLiteral("#8a4e2a")}},
-             {QStringLiteral("line-width"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("kind")),
-                         QStringLiteral("wall"), 2.4,
-                         QStringLiteral("canal"), 2.2,
-                         QStringLiteral("road"), 2.15,
-                         QStringLiteral("sea"), 2.15,
-                         1.5}},
-             {QStringLiteral("line-opacity"), 0.92},
-             {QStringLiteral("line-dasharray"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("kind")),
-                         QStringLiteral("wall"), QJsonArray{5, 2.5},
-                         QStringLiteral("canal"), QJsonArray{7, 3},
-                         QStringLiteral("road"), QJsonArray{5, 3.5},
-                         QStringLiteral("sea"), QJsonArray{4.5, 3.5},
-                         QJsonArray{2, 1.5}}}}},
-    });
-
-    layers.append(QJsonObject{
-        {QStringLiteral("id"), QStringLiteral("history-corridors-focus-casing")},
-        {QStringLiteral("type"), QStringLiteral("line")},
-        {QStringLiteral("source"), QStringLiteral("atlas-corridors-focus")},
-        {QStringLiteral("layout"),
-         layerOptions(QJsonObject{{QStringLiteral("line-join"), QStringLiteral("round")},
-                                  {QStringLiteral("line-cap"), QStringLiteral("round")}},
-                      visible(QStringLiteral("history-corridors-focus-casing")))},
-        {QStringLiteral("paint"),
-         QJsonObject{{QStringLiteral("line-color"), QStringLiteral("#fffaf0")},
-                     {QStringLiteral("line-opacity"), 0.92},
-                     {QStringLiteral("line-width"), 5.8}}},
-    });
-
-    layers.append(QJsonObject{
-        {QStringLiteral("id"), QStringLiteral("history-corridors-focus")},
-        {QStringLiteral("type"), QStringLiteral("line")},
-        {QStringLiteral("source"), QStringLiteral("atlas-corridors-focus")},
-        {QStringLiteral("layout"),
-         layerOptions(QJsonObject{{QStringLiteral("line-join"), QStringLiteral("round")},
-                                  {QStringLiteral("line-cap"), QStringLiteral("round")}},
-                      visible(QStringLiteral("history-corridors-focus")))},
-        {QStringLiteral("paint"),
-         QJsonObject{
-             {QStringLiteral("line-color"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("kind")),
-                         QStringLiteral("wall"), QStringLiteral("#5a3826"),
-                         QStringLiteral("canal"), QStringLiteral("#1f6f8b"),
-                         QStringLiteral("road"), QStringLiteral("#9a5b13"),
-                         QStringLiteral("sea"), QStringLiteral("#235789"),
-                         QStringLiteral("#8a4e2a")}},
-             {QStringLiteral("line-width"), 3.2},
-             {QStringLiteral("line-opacity"), 1.0},
-             {QStringLiteral("line-dasharray"),
-              QJsonArray{QStringLiteral("match"), getProperty(QStringLiteral("kind")),
-                         QStringLiteral("wall"), QJsonArray{5, 2.5},
-                         QStringLiteral("canal"), QJsonArray{7, 3},
-                         QStringLiteral("road"), QJsonArray{5, 3.5},
-                         QStringLiteral("sea"), QJsonArray{4.5, 3.5},
-                         QJsonArray{2, 1.5}}}}},
-    });
-
-    layers.append(QJsonObject{
         {QStringLiteral("id"), QStringLiteral("history-polity-fill")},
         {QStringLiteral("type"), QStringLiteral("fill")},
         {QStringLiteral("source"), QStringLiteral("atlas")},
@@ -883,6 +829,20 @@ void AtlasController::buildStyleJson() {
              {QStringLiteral("line-opacity"), 0.8},
          }},
     });
+
+    const QJsonArray routeColor{QStringLiteral("match"), getProperty(QStringLiteral("_routeGroup")),
+                                "wall", "#5a3826", "canal", "#036e68", "road", "#803c77",
+                                "silk_land", "#ab5108", "zhidao", "#983928", "sea", "#235789", "#8a4e2a"};
+    const auto routeLine = [&](const QString& id, const QString& source, double width, bool casing = false) {
+        QJsonObject paint{{"line-width", width}, {"line-color", casing ? QJsonValue("#fffaf0") : QJsonValue(routeColor)}};
+        if (!casing) paint.insert("line-dasharray", QJsonArray{4, 2});
+        layers.append(QJsonObject{{"id", id}, {"type", "line"}, {"source", source},
+                                  {"layout", layerOptions({{"line-join", "round"}, {"line-cap", "round"}}, visible(id))},
+                                  {"paint", paint}});
+    };
+    routeLine("history-corridors", "atlas-corridors", 2.6);
+    routeLine("history-corridors-focus-casing", "atlas-corridors-focus", 5.8, true);
+    routeLine("history-corridors-focus", "atlas-corridors-focus", 3.2);
 
     // At overview zoom hundreds of points can obscure the names on a phone.
     // Separate capital paint also avoids a data-driven circle fallback on Vulkan.
@@ -1069,6 +1029,15 @@ void AtlasController::buildStyleJson() {
                                   {QStringLiteral("symbol-placement"), QStringLiteral("point")}},
                       visible(QStringLiteral("history-hydro-labels")))},
         {QStringLiteral("paint"), labelPaint(QStringLiteral("#32586b"), QStringLiteral("#efe5cf"), 1.2)},
+    });
+
+    const QString routeLabels = QStringLiteral("history-corridor-labels");
+    layers.append(QJsonObject{
+        {"id", routeLabels}, {"type", "symbol"}, {"source", "atlas-corridor-labels"},
+        {"layout", layerOptions({{"text-field", getProperty("label")}, {"text-font", fontStack(routeLabels)},
+                                 {"text-size", labelSizes_.value(routeLabels)}, {"text-anchor", "bottom"},
+                                 {"text-offset", QJsonArray{0, -0.5}}}, visible(routeLabels))},
+        {"paint", QJsonObject{{"text-color", routeColor}, {"text-halo-color", "#fff4de"}, {"text-halo-width", 1.4}}},
     });
 
     const auto settlementLabels = [&](const QString& id, bool capital) {
@@ -1473,23 +1442,12 @@ bool AtlasController::applyYear(int year, bool flight) {
         else emit sourceUpdated(QStringLiteral("atlas-ghost"), polygons(oldBytes));
     }
 
-    bool corridorFocusCleared = false;
+    bool focusChanged = false;
     if (!corridorFocus_.isEmpty()) {
-        bool stillActive = false;
-        for (const QJsonValue& value : corridors_.value(QStringLiteral("features")).toArray()) {
-            const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
-            const int from = p.value(QStringLiteral("from")).toInt();
-            const int to = p.value(QStringLiteral("to")).toInt();
-            if (year_ >= from && year_ <= to && corridorGroupForProperties(p) == corridorFocus_) {
-                stillActive = true;
-                break;
-            }
-        }
-        if (!stillActive) {
-            corridorFocus_.clear();
-            corridorFocusBounds_.clear();
-            corridorFocusCleared = true;
-        }
+        const auto bounds = corridorBounds(corridorFocus_);
+        focusChanged = bounds != corridorFocusBounds_;
+        corridorFocusBounds_ = bounds;
+        if (bounds.isEmpty()) corridorFocus_.clear();
     }
     const auto update = [this, flight](const QString& id, const QJsonObject& data) {
         if (yearSources_.value(id) == data) return;
@@ -1497,11 +1455,13 @@ bool AtlasController::applyYear(int year, bool flight) {
         auto params = sourceParams(data);
         if (params.value(QStringLiteral("data")).toByteArray().size() > 8192)
             params.insert(QStringLiteral("asyncGeoJSON"), true);
-        if (flight && !id.startsWith(QStringLiteral("atlas-corridors"))) submitYearSource(id, params);
+        if (flight && !id.startsWith(QStringLiteral("atlas-corridor"))) submitYearSource(id, params);
         else emit sourceUpdated(id, params);
     };
-    update(QStringLiteral("atlas-corridors"), corridorsForYear(year_));
-    update(QStringLiteral("atlas-corridors-focus"), corridorFocus_.isEmpty() ? emptyCollection() : corridorsForYear(year_));
+    const auto routes = corridorsForYear(year_);
+    update("atlas-corridors", routes);
+    update("atlas-corridor-labels", corridorLabels(routes));
+    update("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
     update(QStringLiteral("atlas-settlements"), indexedForYear(settlements_, QStringLiteral("settlement"), year_));
     if (dynastyChanged) update(QStringLiteral("atlas-milestones"), milestonesForYear(year_));
     update(QStringLiteral("atlas-hydro-rivers"), indexedForYear(hydroRivers_, QStringLiteral("river"), year_));
@@ -1512,7 +1472,7 @@ bool AtlasController::applyYear(int year, bool flight) {
     if (dynastyChanged) rebuildChronicleEvents();
     else refreshActiveMilestone();
     rebuildLegend();
-    if (corridorFocusCleared) emit corridorFocusChanged();
+    if (focusChanged) emit corridorFocusChanged();
     if (!selection_.isEmpty()) {
         selection_.clear();
         rebuildSelectionBounds();
@@ -1585,7 +1545,7 @@ void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
         layers = {QStringLiteral("history-milestones")};
     } else if (group == QStringLiteral("corridors")) {
         layers = {QStringLiteral("history-corridors"), QStringLiteral("history-corridors-focus-casing"),
-                  QStringLiteral("history-corridors-focus")};
+                  QStringLiteral("history-corridors-focus"), QStringLiteral("history-corridor-labels")};
     } else if (group == QStringLiteral("ghost")) {
         layers = {QStringLiteral("history-ghost-border")};
     } else if (group == QStringLiteral("neighbors")) {
@@ -2153,15 +2113,16 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         if (!source.isEmpty())
             lines << tr(QStringLiteral("出处：%1"), QStringLiteral("Source: %1")).arg(source);
     } else if (!key.isEmpty() && properties.contains(QStringLiteral("summary"))) {
-        kind = tr(QStringLiteral("关河/丝路"), QStringLiteral("Route"));
+        kind = tr(QStringLiteral("交通"), QStringLiteral("Route"));
         cardTitle = localize(title, properties.value(QStringLiteral("title_en")).toString());
-        subtitle = localize(properties.value(QStringLiteral("kind")).toString());
-        lines << (english ? properties.value(QStringLiteral("summary_en")).toString()
-                          : properties.value(QStringLiteral("summary")).toString());
+        subtitle = layer == "corridor" ? tr("线路示意", "Schematic route") : localize(properties.value("kind").toString());
+        lines << localize(properties.value("summary").toString(), properties.value("summary_en").toString());
+        const auto via = properties.value("via").toString();
+        if (!via.isEmpty()) lines << tr("途经 %1", "Via %1").arg(via);
         const QString from = yearValue(QStringLiteral("from"));
         const QString to = yearValue(QStringLiteral("to"));
         if (!from.isEmpty())
-            lines << tr(QStringLiteral("生效：%1 — %2"), QStringLiteral("Active: %1 — %2")).arg(from, to);
+            lines << tr(QStringLiteral("选录时段 %1 — %2"), QStringLiteral("Shown %1 — %2")).arg(from, to);
     } else if (layer == QStringLiteral("polity")) {
         kind = tr(QStringLiteral("政权"), QStringLiteral("Polity"));
         cardTitle = localize(title, properties.value(QStringLiteral("title_en")).toString());
@@ -2259,12 +2220,13 @@ QJsonObject AtlasController::mapRecord(const QString& group, int index, int year
     if (group == "settlement") source = &settlements_;
     else if (group == "pass") source = &passes_;
     else if (group == "river") source = &hydroRivers_;
+    else if (group == "corridor") source = &corridors_;
     if (!source) return {};
     const auto features = source->value("features").toArray();
     if (index < 0 || index >= features.size()) return {};
     const auto feature = features.at(index).toObject();
     const auto props = feature.value("properties").toObject();
-    if (!visibleAtYear(props, year)) return {};
+    if (group == "corridor" ? !corridorActive(props, year) : !visibleAtYear(props, year)) return {};
     if (group == "settlement") {
         QString dynasty = dynastyKey_;
         if (year != year_) {
@@ -2291,6 +2253,11 @@ bool AtlasController::openMapResult(const QVariantMap& result) {
     setYear(year);
     if (year_ != year) return false;
     closePlaceTrace();
+    if (group == "corridor") {
+        if (!corridorFocus_.isEmpty() && corridorFocus_ != corridorGroupForProperties(feature.value("properties").toObject()))
+            clearCorridorFocus();
+        setLayerGroupVisible("corridors", true);
+    }
     selectFeatures({feature.toVariantMap()});
     return !selection_.isEmpty();
 }
@@ -2305,7 +2272,8 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         if (properties.contains(QStringLiteral("ancient"))) score = 4;
         else if (properties.contains(QStringLiteral("headline"))) score = 4;
         else if (properties.contains(QStringLiteral("range_zh"))) score = 4;
-        else if (properties.value("_atlasGroup").toString() == "river") score = 3;
+        else if (properties.value("_atlasGroup").toString() == "river" ||
+                 properties.value("_atlasGroup").toString() == "corridor") score = 3;
         else if (properties.contains(QStringLiteral("summary"))) score = 3;
         else if (properties.contains(QStringLiteral("name"))) score = 2;
         else if (properties.value(QStringLiteral("layer")).toString() == QStringLiteral("polity") ||
@@ -2325,6 +2293,8 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
             if (!ok) continue;
             feature = mapRecord(properties.value("_atlasGroup").toString(), index, year_);
             if (feature.isEmpty()) continue;
+            if (properties.value("_atlasGroup").toString() == "corridor" && !corridorFocus_.isEmpty() &&
+                corridorGroupForProperties(feature.value("properties").toObject()) != corridorFocus_) continue;
         } else {
             feature = snapshotFeature(layer, title);
         }
@@ -2487,51 +2457,30 @@ void AtlasController::rebuildLegend() {
         }
     }
 
-    QSet<QString> activeCorridorKinds;
     QSet<QString> activeCorridorGroups;
-    for (const QJsonValue& value : corridors_.value(QStringLiteral("features")).toArray()) {
-        const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
-        const int from = p.value(QStringLiteral("from")).toInt();
-        const int to = p.value(QStringLiteral("to")).toInt();
-        if (year_ >= from && year_ <= to) {
-            activeCorridorKinds.insert(p.value(QStringLiteral("kind")).toString());
-            activeCorridorGroups.insert(corridorGroupForProperties(p));
-        }
+    for (const auto& value : corridors_.value("features").toArray()) {
+        const auto p = value.toObject().value("properties").toObject();
+        if (corridorActive(p, year_)) activeCorridorGroups.insert(corridorGroupForProperties(p));
     }
     QVariantList corridors;
-    const auto addCorridor = [&](const QString& kind, const QString& group, const QString& zh,
-                                 const QString& en, const QString& color, const QVariantList& dash) {
-        if (!activeCorridorKinds.contains(kind)) return;
-        corridors.append(QVariantMap{{QStringLiteral("kind"), kind},
-                                     {QStringLiteral("group"), group},
-                                     {QStringLiteral("label"), english ? en : zh},
-                                     {QStringLiteral("color"), color},
-                                     {QStringLiteral("dash"), dash}});
-    };
-    addCorridor(QStringLiteral("wall"), QStringLiteral("wall"), QStringLiteral("长城"),
-                QStringLiteral("Great Wall"), QStringLiteral("#5a3826"), QVariantList{5, 2.5});
-    addCorridor(QStringLiteral("canal"), QStringLiteral("canal"), QStringLiteral("大运河"),
-                QStringLiteral("Grand Canal"), QStringLiteral("#1f6f8b"), QVariantList{7, 3});
-    const QString roadGroup = activeCorridorGroups.contains(QStringLiteral("silk_land"))
-                                  ? QStringLiteral("silk_land") : QStringLiteral("zhidao");
-    addCorridor(QStringLiteral("road"), roadGroup, QStringLiteral("陆上丝路 / 古道"),
-                QStringLiteral("Land Silk Road / Ancient Roads"), QStringLiteral("#9a5b13"),
-                QVariantList{5, 3.5});
-    if (year_ >= 1405 && year_ <= 1433)
-        addCorridor(QStringLiteral("sea"), QStringLiteral("sea"), QStringLiteral("海上丝路 / 郑和航线"),
-                    QStringLiteral("Maritime Silk Road / Zheng He voyages"), QStringLiteral("#235789"),
-                    QVariantList{4.5, 3.5});
-    else
-        addCorridor(QStringLiteral("sea"), QStringLiteral("sea"), QStringLiteral("海上丝绸之路"),
-                    QStringLiteral("Maritime Silk Road"), QStringLiteral("#235789"),
-                    QVariantList{4.5, 3.5});
-
     QString focusLabel;
-    if (corridorFocus_ == QStringLiteral("wall")) focusLabel = english ? QStringLiteral("Great Wall") : QStringLiteral("长城");
-    else if (corridorFocus_ == QStringLiteral("canal")) focusLabel = english ? QStringLiteral("Grand Canal") : QStringLiteral("大运河");
-    else if (corridorFocus_ == QStringLiteral("silk_land")) focusLabel = english ? QStringLiteral("Land Silk Road / Ancient Roads") : QStringLiteral("陆上丝路 / 古道");
-    else if (corridorFocus_ == QStringLiteral("zhidao")) focusLabel = english ? QStringLiteral("Qin Direct Road") : QStringLiteral("秦直道");
-    else if (corridorFocus_ == QStringLiteral("sea")) focusLabel = english ? QStringLiteral("Maritime Silk Road") : QStringLiteral("海上丝绸之路");
+    const auto addCorridor = [&](const QString& kind, const QString& group, const QString& zh,
+                                 const QString& en, const QString& color) {
+        if (!activeCorridorGroups.contains(group)) return;
+        const auto label = english ? en : zh;
+        if (corridorFocus_ == group) focusLabel = label;
+        corridors.append(QVariantMap{{"kind", kind}, {"group", group}, {"label", label},
+                                     {"color", color}, {"dash", QVariantList{4, 2}}});
+    };
+    addCorridor("wall", "wall", "长城", "Great Wall", "#5a3826");
+    addCorridor("canal", "canal", "大运河", "Grand Canal", "#036e68");
+    addCorridor("road", "silk_land", "陆上丝路", "Silk Road", "#ab5108");
+    addCorridor("road", "zhidao", "秦直道", "Qin Direct Road", "#983928");
+    addCorridor("road", "road", "古驿道", "Post roads", "#803c77");
+    if (year_ >= 1405 && year_ <= 1433)
+        addCorridor("sea", "sea", "海上丝路 / 郑和航线", "Maritime Silk Road / Zheng He", "#235789");
+    else
+        addCorridor("sea", "sea", "海上丝绸之路", "Maritime Silk Road", "#235789");
 
     legendMeta_ = QVariantMap{
         {QStringLiteral("badge"), badge},
@@ -2955,6 +2904,22 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         const int year = p.value(QStringLiteral("appear")).toInt(minYear_);
         add(QStringLiteral("名关"), localized(title, titleEn), year, localized(modern, modernEn), {}, {}, "pass", i);
     }
+    const auto routes = corridors_.value("features").toArray();
+    for (int i = 0; i < routes.size(); ++i) {
+        const auto p = routes.at(i).toObject().value("properties").toObject();
+        const auto title = p.value("title").toString();
+        const auto en = p.value("title_en").toString();
+        if (!matches(title) && !matches(en) && !pinyinMatch(title) && !matches(p.value("via").toString()) &&
+            !matches(p.value("aliases").toString())) continue;
+        const int first = std::max(minYear_, p.value("from").toInt(p.value("appear").toInt(minYear_)));
+        const int last = std::min(maxYear_, p.value("to").toInt(p.value("vanish").toInt(maxYear_ + 1) - 1));
+        if (last < first || !corridorActive(p, first)) continue;
+        const auto date = [english](int y) {
+            return english ? QString::number(std::abs(y)) + (y < 0 ? " BCE" : " CE") : formatYear(y);
+        };
+        add("交通", localized(title, en), corridorActive(p, year_) ? year_ : first,
+            date(first) + " — " + date(last), {}, {}, "corridor", i);
+    }
     const auto rivers = hydroRivers_.value("features").toArray();
     for (int i = 0; i < rivers.size(); ++i) {
         const auto p = rivers.at(i).toObject().value("properties").toObject();
@@ -2991,7 +2956,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         if (kind == QStringLiteral("事件")) return 35;
         return 35;
     };
-    const auto score = [&needle, &categoryWeight](const QVariantMap& result) {
+    const auto score = [this, &needle, &categoryWeight](const QVariantMap& result) {
         const QString label = result.value(QStringLiteral("label")).toString();
         const QString subtitle = result.value(QStringLiteral("subtitle")).toString();
         int matchScore = 0;
@@ -2999,6 +2964,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         else if (label.startsWith(needle, Qt::CaseInsensitive)) matchScore = 80;
         else if (label.contains(needle, Qt::CaseInsensitive)) matchScore = 60;
         else if (subtitle.contains(needle, Qt::CaseInsensitive)) matchScore = 40;
+        if (result.value("mapGroup").toString() == "corridor" && result.value("year").toInt() == year_) matchScore += 5;
         return matchScore + categoryWeight(result.value(QStringLiteral("kind")).toString());
     };
     std::stable_sort(results.begin(), results.end(), [&score](const QVariant& a, const QVariant& b) {
@@ -3015,6 +2981,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         {QStringLiteral("古城"), QStringLiteral("Ancient city")},
         {QStringLiteral("名关"), QStringLiteral("Pass")},
         {QStringLiteral("水系"), QStringLiteral("Water")},
+        {QStringLiteral("交通"), QStringLiteral("Route")},
         {QStringLiteral("政区"), QStringLiteral("Region")},
         {QStringLiteral("州道"), QStringLiteral("Prefecture")},
     };
@@ -4527,6 +4494,7 @@ void AtlasController::setLocale(const QString& locale) {
     const QString next = locale == QStringLiteral("en") ? QStringLiteral("en") : QStringLiteral("zh");
     if (next == locale_) return;
     locale_ = next;
+    rebuildLegend();
     if (quizFinished_) quizTitle_ = quizResultTitle();
     emit localeChanged();
     emit yearChanged();
@@ -4614,6 +4582,23 @@ QVariantMap AtlasController::legendBounds(const QString& group) const {
     });
 }
 
+QVariantMap AtlasController::corridorBounds(const QString& group) const {
+    return featureBounds(corridors_, [this, &group](const QJsonObject& p) {
+        return corridorActive(p, year_) && corridorGroupForProperties(p) == group;
+    });
+}
+
+void AtlasController::refreshCorridorSources() {
+    const auto routes = corridorsForYear(year_);
+    const auto update = [this](const QString& id, const QJsonObject& data) {
+        yearSources_.insert(id, data);
+        emit sourceUpdated(id, sourceParams(data));
+    };
+    update("atlas-corridors", routes);
+    update("atlas-corridor-labels", corridorLabels(routes));
+    update("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
+}
+
 void AtlasController::toggleCorridorFocus(const QString& group) {
     if (group.isEmpty()) return;
     if (placeTraceActive_) closePlaceTrace();
@@ -4622,18 +4607,12 @@ void AtlasController::toggleCorridorFocus(const QString& group) {
         return;
     }
 
-    const auto bounds = featureBounds(corridors_, [this, &group](const QJsonObject& p) {
-        return year_ >= p.value(QStringLiteral("from")).toInt() && year_ <= p.value(QStringLiteral("to")).toInt() &&
-               corridorGroupForProperties(p) == group;
-    });
+    const auto bounds = corridorBounds(group);
     if (bounds.isEmpty()) return;
     corridorFocus_ = group;
     corridorFocusBounds_ = bounds;
     setLayerGroupVisible(QStringLiteral("corridors"), true);
-    emit sourceUpdated(QStringLiteral("atlas-corridors"), sourceParams(corridorsForYear(year_)));
-    yearSources_.remove(QStringLiteral("atlas-corridors-focus"));
-    yearSources_.remove(QStringLiteral("atlas-corridors"));
-    emit sourceUpdated(QStringLiteral("atlas-corridors-focus"), sourceParams(corridorsForYear(year_)));
+    refreshCorridorSources();
     emit corridorFocusChanged();
     rebuildLegend();
 }
@@ -4642,10 +4621,7 @@ void AtlasController::clearCorridorFocus() {
     if (corridorFocus_.isEmpty()) return;
     corridorFocus_.clear();
     corridorFocusBounds_.clear();
-    emit sourceUpdated(QStringLiteral("atlas-corridors"), sourceParams(corridorsForYear(year_)));
-    yearSources_.remove(QStringLiteral("atlas-corridors-focus"));
-    yearSources_.remove(QStringLiteral("atlas-corridors"));
-    emit sourceUpdated(QStringLiteral("atlas-corridors-focus"), sourceParams(emptyCollection()));
+    refreshCorridorSources();
     emit corridorFocusChanged();
     rebuildLegend();
 }
