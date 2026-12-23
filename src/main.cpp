@@ -58,6 +58,7 @@ QString defaultDataDir() {
     if (!fromEnv.isEmpty()) return fromEnv;
     const QDir app(QCoreApplication::applicationDirPath());
     const QStringList candidates = {
+        app.filePath(QStringLiteral("atlas")),
         app.filePath(QStringLiteral("../data/atlas")),
         QDir::current().filePath(QStringLiteral("data/atlas")),
         app.filePath(QStringLiteral("../history-data/historical")),
