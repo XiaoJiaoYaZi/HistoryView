@@ -15,6 +15,17 @@ scripts\history-view.cmd --year 1415
 
 如有获准本地使用的兼容数据，将 `converted` 目录放到 `history-data/converted`，或指定 `--history-data`、`MAPNATIVE_HISTORY_DATA`（兼容 `MAPBOX_HISTORY_DATA`）。转换步骤、字体、快捷操作和命令行参数见[使用说明](src/README.md)。`history-data/` 包含受限研究素材，Git 和安装包均排除该目录。运行时默认 OpenGL，在命令提示符中先执行 `set MAPNATIVE_RENDER_BACKEND=vulkan` 可切换地图后端。
 
+## 历史分期预览
+
+有权本地使用相关资料时，可用受信任的江山时序源码生成单独的研究目录。转换会执行上游脚本，请先核对源码和[数据许可范围](DATA-LICENSE.md)。已验证版本为 `b738851666b7b18a22c2737846c5d321ab6b18b7`。
+
+```bat
+node scripts\convert-jiangshan.cjs --historical-only --upstream history-data\upstream
+scripts\history-view.cmd --history-data history-data\historical --year 250
+```
+
+该模式校验公元前 403 年至 1948 年的 17 个时期、230 幅快照及其连续性，保留政权和一级政区，不导出现代省界、现代邻国面或郡州府层。输出目录必须尚不存在。不能与 `--with-prefectures`、`--with-terrain` 或 `--with-audio` 同用。转换结果只供本地研究。设置 `HISTORYVIEW_JIANGSHAN_SOURCE` 为可信源码的绝对路径后，可用 `node --test scripts/history-conversion-test.cjs` 检查转换结果。
+
 ## 无疆界图册
 
 外部图册可在 `manifest.json` 设置 `"historicalBoundaries": false`，同时为分期提供带 `bbox` 的空快照。图例用这个范围返回全图，图层面板隐去疆域、政区和邻国等选项。独立编录版使用这种格式。解压数据包后用 `--history-data` 指向其中的 `converted` 目录。

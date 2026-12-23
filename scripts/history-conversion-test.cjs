@@ -68,3 +68,43 @@ test('research conversion preserves geometry, isolates optional layers and prote
   t.diagnostic(JSON.stringify({ snapshots: manifest.counts.snapshots, prefectures: manifest.counts.featureLayers.prefecture,
     rings: lines.flatMap(f => f.geometry.coordinates).length, lakes: layer('hydro_lakes').length }));
 });
+
+test('historical preview rejects optional research layers before opening any inputs', () => {
+  for (const option of ['--with-prefectures', '--with-audio', '--with-terrain']) {
+    const result = spawnSync(process.execPath, [converter, '--historical-only', option], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /cannot be combined/);
+  }
+});
+
+const researchSource = process.env.HISTORYVIEW_JIANGSHAN_SOURCE;
+test('historical preview excludes modern and prefecture layers and preserves all phases', {
+  skip: !researchSource && 'set HISTORYVIEW_JIANGSHAN_SOURCE to a trusted local research checkout',
+}, t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'history-periods-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const out = path.join(temp, 'preview');
+  const run = (...flags) => spawnSync(process.execPath,
+    [converter, '--upstream', researchSource, '--out', out, ...flags], { encoding: 'utf8' });
+  const result = run('--historical-only');
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = read(path.join(out, 'manifest.json'));
+  assert.deepEqual(manifest.coverage.years, [-403, 1948]);
+  assert.deepEqual(Object.keys(manifest.counts.featureLayers).sort(), ['polity', 'region']);
+  assert.equal(manifest.counts.snapshots, 230);
+  assert.equal(manifest.counts.dynasties, 17);
+  assert.equal(manifest.counts.emptySnapshots, 0);
+  assert.equal(fs.existsSync(path.join(out, 'snapshots', 's_prc.geojson')), false);
+  for (const key of ['modern_provinces', 'modern_province_areas', 'modern_province_labels', 'neighbors'])
+    assert.deepEqual(read(path.join(out, 'layers', key + '.geojson')).features, []);
+  const dynasties = read(path.join(out, 'dynasties.json'));
+  assert.equal(dynasties.find(d => d.key === 'xijin').phases.at(-1).until, 317);
+  assert.equal(dynasties.at(-1).phases.at(-1).until, 1949);
+  for (const file of ['person_profiles.json', 'person_details.json']) {
+    const entries = Object.values(read(path.join(out, 'content', file)));
+    assert.ok(entries.every(p => p.dynastyKey !== 'prc' && (p.stops || []).every(s => s.year <= 1948)));
+  }
+  assert.match(run('--historical-only').stderr, /unrelated directory|new output directory/);
+  assert.match(run().stderr, /unrelated directory/);
+  assert.deepEqual(read(path.join(out, 'manifest.json')), manifest);
+});

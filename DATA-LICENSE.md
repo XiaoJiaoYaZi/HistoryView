@@ -13,6 +13,12 @@
 - 本地转换脚本仅供有权使用相应资料的研究者使用。请分别核实江山时序、DataV、地形、音频及其他来源的许可。署名和格式转换不会授予再分发权。
 - 请勿将研究资料、导出结果或授权通信加入提交、附件、构建产物或公开下载。向 GitHub 发布数据、将数据放进移动应用、通过 TestFlight 或 App Store 分发是不同的使用范围，须逐项核实。
 
+## 江山时序研究预览
+
+[江山时序的来源说明](https://github.com/DeanChensj/jiangshan-map/blob/b738851666b7b18a22c2737846c5d321ab6b18b7/data/atlas/README.md)将政权轮廓归于 [historical-basemaps](https://github.com/aourednik/historical-basemaps)，将一级政区列为手绘，并注明缺少逐要素来源记录。郡州府中的 CHGIS V6 和 Hartwell 衍生数据另受原条款限制。上游打包脚本混合了不同来源，仓库的 GPL-3.0 标记不能覆盖所有输入。
+
+`--historical-only` 限制导出的时期和图层。部分历史面与上游郡州府或现代省界存在相同边段，具体来源尚需复核。即便另行去除全部行政面，保留的城址、行迹、事件与文字仍需按各自许可审查。转换器随代码提供，生成的图册不随仓库或应用分发。
+
 ## 独立编录版
 
 独立数据不使用 CHGIS、Hartwell、江山时序或 Cliopatria。Natural Earth 现代资料按公共领域条款使用。历史城池、战役和人物行迹是本项目按公开文献制作的编录，尚未完成全部历史地理复原。旧版 history-data 仍可能含受限研究资料，不能一并公开。

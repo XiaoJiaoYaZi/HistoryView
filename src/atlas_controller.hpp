@@ -39,6 +39,8 @@ class AtlasController final : public QObject {
     Q_PROPERTY(int maxYear READ maxYear CONSTANT)
     Q_PROPERTY(QString styleJson READ styleJson NOTIFY styleJsonChanged)
     Q_PROPERTY(bool hasTerrain READ hasTerrain CONSTANT)
+    Q_PROPERTY(bool hasNeighbors READ hasNeighbors CONSTANT)
+    Q_PROPERTY(bool hasModernProvinces READ hasModernProvinces CONSTANT)
     Q_PROPERTY(bool historicalBoundaries READ historicalBoundaries CONSTANT)
     Q_PROPERTY(QString attribution READ attribution CONSTANT)
     Q_PROPERTY(QString error READ error CONSTANT)
@@ -175,6 +177,8 @@ public:
     int maxYear() const { return maxYear_; }
     QString styleJson() const { return styleJson_; }
     bool hasTerrain() const { return hasTerrain_ || hasTerrainTiles_; }
+    bool hasNeighbors() const { return !neighbors_.value("features").toArray().isEmpty(); }
+    bool hasModernProvinces() const { return !modernProvinces_.value("features").toArray().isEmpty(); }
     bool historicalBoundaries() const { return manifest_.value("historicalBoundaries").toBool(true); }
     QString attribution() const { return attribution_; }
     QString error() const { return error_; }

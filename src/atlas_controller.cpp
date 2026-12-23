@@ -1230,8 +1230,8 @@ bool AtlasController::load(const QString& dataDir, int year, const QSize& viewpo
         QFileInfo::exists(QDir(dataDir_).absoluteFilePath(QStringLiteral("assets/terrain_relief.webp")));
     manifest_ = manifestDocument.object();
     attribution_ = manifest_.value(QStringLiteral("attribution")).toString().trimmed();
-    if (manifest_.value(QStringLiteral("upstream")).toObject().value(QStringLiteral("repo")).toString()
-            .contains(QStringLiteral("jiangshan-map")) || hasChgis) {
+    if (hasChgis || (attribution_.isEmpty() && manifest_.value("upstream").toObject().value("repo").toString()
+            .contains("jiangshan-map"))) {
         attribution_ = QStringLiteral(
                        "数据：江山时序 Jiangshan Atlas · GPL-3.0 · %1 · 现代省界：DataV GeoAtlas · %2 · 历史边界为示意性近似")
                        .arg(hasChgis ? QStringLiteral("郡州府层：CHGIS/Hartwell（仅本机学术非商业，不得再分发）")

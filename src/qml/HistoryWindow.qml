@@ -1195,6 +1195,8 @@ Window {
                     color: "transparent"
                     visible: modelData.key === "evidence" ? (atlas.legendMeta.sketches || []).length > 0
                              : modelData.key === "terrain" ? atlas.hasTerrain
+                             : modelData.key === "neighbors" ? atlas.historicalBoundaries && atlas.hasNeighbors
+                             : ["modernProvinces", "modernProvinceNames"].includes(modelData.key) ? atlas.hasModernProvinces
                              : atlas.historicalBoundaries || ["hydro", "settlements", "milestones", "corridors"].includes(modelData.key)
                     id: layerRow
                     property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly
