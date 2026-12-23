@@ -1290,6 +1290,24 @@ bool AtlasController::load(const QString& dataDir, int year, const QSize& viewpo
         return fail(error_, error);
     }
 
+    // Keep the separately licensed reference database independent on disk.
+    if (QFileInfo::exists(dataDir_ + "/layers/modern_settlements.geojson")) {
+        QJsonObject modern;
+        if (!readLayer("modern_settlements", &modern)) return fail(error_, error);
+        if (!modern.value("features").isArray()) return fail(QStringLiteral("Missing modern city features"), error);
+        auto towns = settlements_.value("features").toArray();
+        for (const auto& value : modern.value("features").toArray()) {
+            const auto feature = value.toObject();
+            const auto p = feature.value("properties").toObject();
+            if (p.value("dynasty") != "prc" || !p.value("modernReference").toBool() ||
+                feature.value("geometry").toObject().value("type") != "Point" ||
+                feature.value("geometry").toObject().value("coordinates").toArray().size() != 2)
+                return fail(QStringLiteral("Invalid modern city reference"), error);
+            towns.append(feature);
+        }
+        settlements_.insert("features", towns);
+    }
+
     QJsonDocument contentDocument;
     if (!readJson(dataDir_ + QStringLiteral("/content/era_spans.json"), &contentDocument))
         return fail(error_, error);
@@ -1475,6 +1493,7 @@ bool AtlasController::applyYear(int year, bool flight) {
         return false;
     }
 
+    const bool wasModern = dynastyKey_ == "prc";
     const bool dynastyChanged = dynastyKey_ != dynasty.value(QStringLiteral("key")).toString();
     const bool snapshotChanged = snapKey != snapshotKey_;
     const QJsonObject oldSnapshot = snapshot_;
@@ -1482,7 +1501,7 @@ bool AtlasController::applyYear(int year, bool flight) {
 
     year_ = requested;
     dynastyKey_ = dynasty.value(QStringLiteral("key")).toString();
-    applyEraLayerVisibility();
+    applyEraLayerVisibility(wasModern != (dynastyKey_ == "prc"));
     dynastyTitle_ = dynasty.value(QStringLiteral("title")).toString();
     dynastySummary_ = dynasty.value(QStringLiteral("summary")).toString();
     dynastySeat_ = dynasty.value(QStringLiteral("seat")).toString();
@@ -1591,13 +1610,14 @@ void AtlasController::setLayerVisible(const QString& layer, bool visible) {
     }
 }
 
-void AtlasController::applyEraLayerVisibility() {
+void AtlasController::applyEraLayerVisibility(bool resetReferences) {
     const bool modernEra = dynastyKey_ == QStringLiteral("prc");
-    // The reference modern map shows modern province names and hides the
-    // historical hydro/pass labels; the latter belong to the historical view.
-    setLayerVisible(QStringLiteral("history-modern-provinces"), true);
+    // Preserve manual overrides until the next transition between historical and modern views.
+    if (resetReferences) {
+        setLayerVisible(QStringLiteral("history-modern-provinces"), modernEra);
+        setLayerVisible(QStringLiteral("history-modern-province-label"), modernEra);
+    }
     setLayerVisible(QStringLiteral("history-modern-china-highlight"), modernEra);
-    setLayerVisible(QStringLiteral("history-modern-province-label"), modernEra);
     const bool showPlaces = !modernEra && layerVisibility_.value(QStringLiteral("history-settlements"), true);
     setLayerVisible(QStringLiteral("history-hydro-labels"),
                     !modernEra && layerVisibility_.value(QStringLiteral("history-hydro-rivers"), true));
@@ -1645,7 +1665,10 @@ void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
         layers = {QStringLiteral("history-polity-fill"), QStringLiteral("history-polity-border"),
                   QStringLiteral("history-polity-label")};
     }
-    for (const QString& layer : layers) setLayerVisible(layer, visible);
+    for (const QString& layer : layers) {
+        const bool historical = layer == "history-passes" || layer == "history-pass-labels" || layer == "history-hydro-labels";
+        setLayerVisible(layer, visible && !(historical && dynastyKey_ == "prc"));
+    }
     if (group == "settlements" && personActive_) updatePersonOverlay();
 }
 
@@ -2175,7 +2198,15 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         }
     };
 
-    if (!ancient.isEmpty()) {
+    if (properties.value("modernReference").toBool() || properties.value("modernProvince").toBool()) {
+        const bool province = properties.value("modernProvince").toBool();
+        kind = province ? tr(QStringLiteral("现代省名"), QStringLiteral("Province"))
+                        : tr(QStringLiteral("现代城市"), QStringLiteral("Modern city"));
+        cardTitle = province ? localize(title, properties.value("label_en").toString())
+                             : localize(modern, properties.value("modern_en").toString());
+        subtitle = tr(QStringLiteral("现状地名参照"), QStringLiteral("Present-day reference"));
+        lines << QStringLiteral("© OpenStreetMap contributors · ODbL 1.0");
+    } else if (!ancient.isEmpty()) {
         kind = tr(QStringLiteral("古城"), QStringLiteral("Ancient city"));
         cardTitle = localize(ancient, properties.value(QStringLiteral("ancient_en")).toString());
         subtitle = modern.isEmpty()
@@ -2380,6 +2411,7 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
 QJsonObject AtlasController::mapRecord(const QString& group, int index, int year) const {
     const QJsonObject* source = nullptr;
     if (group == "settlement") source = &settlements_;
+    else if (group == "province") source = &modernProvinceLabels_;
     else if (group == "pass") source = &passes_;
     else if (group == "river") source = &hydroRivers_;
     else if (group == "lake") source = &hydroLakes_;
@@ -2420,6 +2452,7 @@ bool AtlasController::openMapResult(const QVariantMap& result) {
     if (year_ != year) return false;
     closePlaceTrace();
     closePerson();
+    if (group == "province") setLayerGroupVisible("modernProvinceNames", true);
     if (group == "settlement") setLayerGroupVisible("settlements", true);
     if (group == "evidence") setLayerGroupVisible("evidence", true);
     if (group == "river" || group == "lake") setLayerGroupVisible("hydro", true);
@@ -3086,6 +3119,16 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         const auto period = value.toObject();
         firstYears.insert(period.value("key").toString(), period.value("fromYear").toInt());
     }
+    const auto provinces = modernProvinceLabels_.value("features").toArray();
+    for (int i = 0; i < provinces.size(); ++i) {
+        const auto p = provinces.at(i).toObject().value("properties").toObject();
+        if (!p.value("modernProvince").toBool()) continue;
+        const auto title = p.value("title").toString();
+        const auto nameEn = p.value("label_en").toString();
+        if (!matches(title) && !matches(nameEn) && !matches(p.value("label").toString())) continue;
+        add(QStringLiteral("现代省名"), localized(title, nameEn), dynastyKey_ == "prc" ? year_ : maxYear_,
+            localized(QStringLiteral("现状地名参照"), QStringLiteral("Present-day reference")), {}, {}, "province", i);
+    }
     const auto towns = settlements_.value("features").toArray();
     for (int i = 0; i < towns.size(); ++i) {
         const QJsonObject p = towns.at(i).toObject().value(QStringLiteral("properties")).toObject();
@@ -3101,6 +3144,11 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
                             || pinyinMatch(ancient) || pinyinMatch(modern);
         if (!byAdmin && !byName) continue;
         const QString dynastyKey = p.value(QStringLiteral("dynasty")).toString();
+        if (p.value("modernReference").toBool()) {
+            add(QStringLiteral("现代城市"), localized(modern, modernEn), dynastyKey_ == "prc" ? year_ : maxYear_,
+                localized(QStringLiteral("现状地名参照"), QStringLiteral("Present-day reference")), {}, {}, "settlement", i);
+            continue;
+        }
         const int start = firstYears.value(dynastyKey, minYear_);
         int year = std::max(start, p.value("appear").toInt(p.value("from").toInt(start)));
         // A dated administrative annotation may split a single name into several segments.
@@ -3204,6 +3252,8 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         if (kind == QStringLiteral("政权")) return 45;
         if (kind == QStringLiteral("人物")) return 45;
         if (kind == QStringLiteral("专题")) return 40;
+        if (kind == QStringLiteral("现代城市")) return 55;
+        if (kind == QStringLiteral("现代省名")) return 53;
         if (kind == QStringLiteral("古城") || kind == QStringLiteral("名关")) return 50;
         if (kind == QStringLiteral("政区")) return 45;
         if (kind == QStringLiteral("州道")) return 43;
@@ -3233,6 +3283,8 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         {QStringLiteral("政权"), QStringLiteral("Polity")},
         {QStringLiteral("人物"), QStringLiteral("Person")},
         {QStringLiteral("事件"), QStringLiteral("Event")},
+        {QStringLiteral("现代城市"), QStringLiteral("Modern city")},
+        {QStringLiteral("现代省名"), QStringLiteral("Province")},
         {QStringLiteral("古城"), QStringLiteral("Ancient city")},
         {QStringLiteral("名关"), QStringLiteral("Pass")},
         {QStringLiteral("水系"), QStringLiteral("Water")},

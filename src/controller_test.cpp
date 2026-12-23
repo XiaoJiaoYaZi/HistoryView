@@ -275,6 +275,59 @@ private slots:
         QVERIFY(!atlas.isPlaying());
     }
 
+    void modernCityReferences() {
+        if (!QFile::exists(dataDir_ + "/layers/modern_settlements.geojson")) QSKIP("optional modern cities");
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dataDir_, 1948, QSize(1280, 800), &error), qPrintable(error));
+        QVERIFY(!atlas.layerVisible("history-modern-provinces"));
+        QVERIFY(!atlas.layerVisible("history-modern-province-label"));
+        QVERIFY(atlas.attribution().contains("OpenStreetMap"));
+        const auto results = atlas.search(QStringLiteral("深圳市"));
+        QVERIFY(!results.isEmpty());
+        const auto result = results.first().toMap();
+        QCOMPARE(result.value("kind").toString(), QStringLiteral("现代城市"));
+        QVERIFY(atlas.openMapResult(result));
+        QCOMPARE(atlas.year(), 2026);
+        QCOMPARE(atlas.selection().value("kind").toString(), QStringLiteral("现代城市"));
+        QVERIFY(atlas.layerVisible("history-modern-provinces"));
+        QVERIFY(atlas.layerVisible("history-modern-province-label"));
+        atlas.setLayerGroupVisible("modernProvinces", false);
+        atlas.setLayerGroupVisible("modernProvinceNames", false);
+        atlas.setYear(2008);
+        QVERIFY(!atlas.layerVisible("history-modern-provinces"));
+        QVERIFY(!atlas.layerVisible("history-modern-province-label"));
+        const auto beijing = atlas.search(QStringLiteral("Beijing"));
+        QVERIFY(!beijing.isEmpty());
+        QVERIFY(atlas.openMapResult(beijing.first().toMap()));
+        if (atlas.hasModernProvinces()) {
+            const auto provinces = atlas.search(QStringLiteral("四川省"));
+            QVERIFY(!provinces.isEmpty());
+            QVERIFY(atlas.openMapResult(provinces.first().toMap()));
+            QCOMPARE(atlas.selection().value("kind").toString(), QStringLiteral("现代省名"));
+            QVERIFY(atlas.layerVisible("history-modern-province-label"));
+        }
+        QCOMPARE(atlas.year(), 2008);
+        QVERIFY(!atlas.layerVisible("history-passes"));
+        atlas.setYear(250);
+        QSignalSpy changes(&atlas, &AtlasController::sourceUpdated);
+        atlas.setYear(1949);
+        QVERIFY(atlas.layerVisible("history-modern-provinces"));
+        bool found = false;
+        for (const auto& args : changes) {
+            if (args.first().toString() != "atlas-settlements") continue;
+            const auto fc = QJsonDocument::fromJson(args.at(1).toMap().value("data").toByteArray()).object();
+            const auto cities = fc.value("features").toArray();
+            QCOMPARE(cities.size(), 300);
+            for (const auto& f : cities) QVERIFY(f.toObject().value("properties").toObject().value("modernReference").toBool());
+            found = true;
+        }
+        QVERIFY(found);
+        atlas.setYear(1948);
+        QVERIFY(!atlas.layerVisible("history-modern-provinces"));
+        QVERIFY(!atlas.layerVisible("history-modern-province-label"));
+    }
+
     void modernPrcEventsThroughCurrentYear() {
         AtlasController atlas;
         QString error;

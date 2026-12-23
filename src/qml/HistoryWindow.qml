@@ -152,7 +152,7 @@ Window {
         "history-prefecture-fill", "history-prefecture-border",
         "history-settlements", "history-capitals", "history-passes", "history-milestones", "history-milestone-labels",
         "history-corridors", "history-corridor-labels", "history-hydro-lakes", "history-hydro-rivers",
-        "history-modern-provinces"
+        "history-modern-provinces", "history-modern-province-label", "history-settlement-labels", "history-capital-labels"
     ].concat(atlas.affiliationLayers())
 
     function openSearchResult(result) {
@@ -289,8 +289,8 @@ Window {
     }
 
     function focusModernChina() {
-        // The native map already excludes the reading pane.
-        map.flyToBounds(73.5, 18, 135.5, 53.8, 500, window.safeLeft + 12, window.panelTop,
+        // Allow space for southern labels above the timeline in globe projection.
+        map.flyToBounds(73.5, 5, 135.5, 52, 500, window.safeLeft + (window.adaptive ? 12 : 85), window.panelTop,
                         window.safeRight + 12, Math.max(0, map.height - timeline.y) + 6);
     }
 
@@ -1187,7 +1187,7 @@ Window {
                     { key: "milestones", label: "重大事件", initial: true },
                     { key: "corridors", label: window.tr("交通与长城", "Routes and walls"), initial: true },
                     { key: "ghost", label: "上一阶段残影", initial: true },
-                    { key: "modernProvinces", label: "现代省界", initial: true },
+                    { key: "modernProvinces", label: "现代省界", initial: false },
                     { key: "modernProvinceNames", label: "现代省名", initial: false },
                     { key: "neighbors", label: "周边国家", initial: false }
                 ]
@@ -1202,15 +1202,18 @@ Window {
                              : ["modernProvinces", "modernProvinceNames"].includes(modelData.key) ? atlas.hasModernProvinces
                              : atlas.historicalBoundaries || ["hydro", "settlements", "milestones", "corridors"].includes(modelData.key)
                     id: layerRow
+                    readonly property string trackedLayer: ({modernProvinces: "history-modern-provinces",
+                                                              modernProvinceNames: "history-modern-province-label",
+                                                              settlements: "history-settlements", hydro: "history-hydro-rivers",
+                                                              corridors: "history-corridors"})[modelData.key] || ""
                     property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly
                                            : modelData.key === "evidence" ? atlas.legendMeta.sketchesVisible !== false
-                                           : modelData.initial
+                                           : trackedLayer ? atlas.layerVisible(trackedLayer) : modelData.initial
                     Connections {
                         target: atlas
-                        enabled: modelData.key === "corridors" || modelData.key === "hydro"
+                        enabled: trackedLayer !== ""
                         function onLayerVisibilityChanged(layer, visible) {
-                            if ((modelData.key === "corridors" && layer === "history-corridors") ||
-                                (modelData.key === "hydro" && layer === "history-hydro-rivers")) layerRow.checked = visible;
+                            if (layer === trackedLayer) checked = visible;
                         }
                     }
 
@@ -1236,7 +1239,8 @@ Window {
                         anchors.left: checkBox.right
                         anchors.leftMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
+                        text: modelData.key === "settlements" && atlas.year >= 1949
+                              ? window.tr("现代地名", "Modern cities") : modelData.label
                         color: "#3d2a1a"
                         font.family: window.uiFont
                         font.pixelSize: window.bodySize
@@ -3925,6 +3929,10 @@ Window {
                 y: 8
                 width: parent.width - 20
                 verticalAlignment: Text.AlignVCenter
+                TapHandler {
+                    enabled: atlas.attribution.includes("OpenStreetMap")
+                    onTapped: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
+                }
                 text: atlas.attribution
                 color: "#5c4430"
                 font.family: window.uiFont

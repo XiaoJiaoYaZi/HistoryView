@@ -335,6 +335,29 @@ private slots:
         QTRY_VERIFY(!searchInput_->hasActiveFocus());
     }
 
+    void searchModernCityAcrossPeriods() {
+        if (!atlas_.attribution().contains("OpenStreetMap")) QSKIP("optional modern reference atlas");
+        auto* map = window_->findChild<MapItem*>();
+        QVERIFY(map);
+        QTRY_VERIFY(map->isLoaded());
+        atlas_.setYear(250);
+        auto* toggle = findItem(window_->contentItem(), "layer-toggle-modernProvinces");
+        QVERIFY(toggle);
+        QVERIFY(!toggle->parentItem()->property("checked").toBool());
+        searchInput_->setProperty("text", QStringLiteral("深圳市"));
+        QQuickItem* item = nullptr;
+        QTRY_VERIFY((item = searchResultAt(0)) != nullptr);
+        window_->requestActivate();
+        QTest::qWait(100);
+        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, centerOf(item));
+        QTRY_COMPARE(atlas_.year(), 2026);
+        QTRY_VERIFY(toggle->parentItem()->property("checked").toBool());
+        QTRY_COMPARE(atlas_.selection().value("title").toString(), QStringLiteral("深圳市"));
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(map->longitude() - 114.06) < 0.4 && qAbs(map->latitude() - 22.55) < 0.4, 5000);
+        atlas_.setYear(1948);
+        QTRY_VERIFY(!toggle->parentItem()->property("checked").toBool());
+    }
+
     void searchModernEventAcrossPeriods() {
         auto* map = window_->findChild<MapItem*>();
         QVERIFY(map);

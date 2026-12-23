@@ -30,6 +30,10 @@ scripts\history-view.cmd --year 250
 
 ## 无疆界图册
 
+外部图册还可单独提供现代参照。`layers/modern_settlements.geojson` 是可选的城市点集合，使用 `dynasty: "prc"`、`modernReference: true`、`modern`、`ancient`、`label` 和 `capital` 等属性。`layers/modern_provinces.geojson` 可提供省际折线，`layers/modern_province_labels.geojson` 的 `modernProvince: true` 点支持省名检索。进入现代默认显示省界和省名，返回历史时期默认关闭。手动设置会在同一时期内保留。现代名称按现状提供参照，无法据此推断历年区划。
+
+使用 OpenStreetMap 数据的图册需要在 `manifest.json` 的 `attribution` 保留 © OpenStreetMap contributors 和 ODbL 1.0。点击地图署名可打开[版权说明](https://www.openstreetmap.org/copyright)。按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 独立管理这些数据，公开使用前核对衍生数据库提供方式和其他图层的再分发条件。应用仓库不含这些数据。
+
 外部图册可在 `manifest.json` 设置 `"historicalBoundaries": false`，同时为分期提供带 `bbox` 的空快照。图例用这个范围返回全图，图层面板隐去疆域、政区和邻国等选项。无行政边界的江山时序图册使用这种格式。解压数据包后用 `--history-data` 指向其中的 `converted` 目录。
 
 `assets/terrain_relief.webp` 使用 Web Mercator，范围为东经 59.92° 至 148.08°、北纬 10.4389° 至 57.0363°。单图在放大后继续显示，有地形瓦片时切换到瓦片。地形与河湖可分别开关。`hydro_rivers.geojson` 和 `hydro_lakes.geojson` 支持按名称、英文名和拼音查找。未标时段的水系定位时保留当前年份，设有 `appear` 的记录跳到选录起年。地名可以通过 `historyCitation` 显示资料名称。

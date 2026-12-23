@@ -115,7 +115,8 @@ public:
     Q_INVOKABLE void stepYear(int delta);
     Q_INVOKABLE void setLayerVisible(const QString& layer, bool visible);
     Q_INVOKABLE void setLayerGroupVisible(const QString& group, bool visible);
-    void applyEraLayerVisibility();
+    Q_INVOKABLE bool layerVisible(const QString& layer) const { return layerVisibility_.value(layer, true); }
+    void applyEraLayerVisibility(bool resetReferences = true);
     Q_INVOKABLE void stepNode(int direction);
     Q_INVOKABLE void togglePlayback();
     Q_INVOKABLE void startPlayback();

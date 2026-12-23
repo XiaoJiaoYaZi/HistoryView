@@ -14,6 +14,7 @@ if (!fs.existsSync(path.join(dataDir, 'manifest.json'))) {
     process.exit(0);
 }
 
+const year = process.argv[4] || '1415';
 const exe = path.join(build, 'mapnative-history.exe');
 const out = fs.mkdtempSync(path.join(build, 'history-parity-'));
 const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:MAPNATIVE|MAPBOX)_/i.test(key)));
@@ -26,7 +27,7 @@ for (const backend of ['opengl', 'vulkan']) {
         MAPNATIVE_CACHE_DB: ':memory:',
         QT_FORCE_STDERR_LOGGING: '1'
     };
-    const result = spawnSync(exe, ['--year', '1415', '--font-mode', 'historical', '--size', '1280x800', '--capture', capture,
+    const result = spawnSync(exe, ['--year', year, '--font-mode', 'historical', '--size', '1280x800', '--capture', capture,
                                    '--delay', '2200'], {env, encoding: 'utf8', timeout: 60000});
     if (result.error) throw result.error;
     const log = result.stdout + result.stderr;
