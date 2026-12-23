@@ -147,6 +147,7 @@ Window {
     readonly property bool hasHover: atlas.hoverInfo.title !== undefined
                                      && atlas.hoverInfo.title.length > 0
     readonly property var queryLayers: [
+        "history-evidence-fill", "history-evidence-line",
         "history-polity-fill", "history-polity-border", "history-region-border",
         "history-prefecture-fill", "history-prefecture-border",
         "history-settlements", "history-capitals", "history-passes", "history-milestones", "history-milestone-labels",
@@ -179,13 +180,18 @@ Window {
         }
     }
 
+    function openSketch(result) {
+        dismissMenus();
+        locateResult(result);
+    }
+
     function locateResult(result) {
         if (!atlas.openMapResult(result)) return;
         // Opening a result changes the map viewport when the reading dock appears.
         Qt.callLater(function() {
             const bounds = atlas.selectionBounds;
             if (bounds.west === undefined) return;
-            if (result.mapGroup !== "river" && result.mapGroup !== "lake" && result.mapGroup !== "corridor") {
+            if (result.mapGroup !== "river" && result.mapGroup !== "lake" && result.mapGroup !== "corridor" && result.mapGroup !== "evidence") {
                 legendPanel.fly(bounds);
                 return;
             }
@@ -1123,6 +1129,7 @@ Window {
 
     Rectangle {
         id: layerPanel
+        objectName: "layerPanel"
         z: 10
         anchors.right: parent.right
         anchors.top: window.adaptive ? parent.top : layerButton.bottom
@@ -1169,6 +1176,7 @@ Window {
             Repeater {
                 model: [
                     { key: "polities", label: "历史疆域", initial: true },
+                    { key: "evidence", label: window.tr("史料示意", "Historical sketches"), initial: true },
                     { key: "regions", label: "州道政区", initial: true },
                     { key: "terrain", label: window.tr("地形晕渲", "Shaded relief"), initial: true },
                     { key: "hydro", label: window.tr("河流湖泊", "Rivers and lakes"), initial: true },
@@ -1185,10 +1193,13 @@ Window {
                     width: layerColumn.width
                     height: 27
                     color: "transparent"
-                    visible: modelData.key === "terrain" ? atlas.hasTerrain
+                    visible: modelData.key === "evidence" ? (atlas.legendMeta.sketches || []).length > 0
+                             : modelData.key === "terrain" ? atlas.hasTerrain
                              : atlas.historicalBoundaries || ["hydro", "settlements", "milestones", "corridors"].includes(modelData.key)
                     id: layerRow
-                    property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly : modelData.initial
+                    property bool checked: modelData.key === "milestones" ? !atlas.territoryOnly
+                                           : modelData.key === "evidence" ? atlas.legendMeta.sketchesVisible !== false
+                                           : modelData.initial
                     Connections {
                         target: atlas
                         enabled: modelData.key === "corridors" || modelData.key === "hydro"
@@ -1226,10 +1237,11 @@ Window {
                         font.pixelSize: window.bodySize
                     }
                     MouseArea {
+                        objectName: "layer-toggle-" + modelData.key
                         anchors.fill: parent
                         onClicked: {
                             const next = !checked;
-                            if (modelData.key !== "milestones") checked = next;
+                            if (modelData.key !== "milestones" && modelData.key !== "evidence") checked = next;
                             atlas.setLayerGroupVisible(modelData.key, next);
                         }
                     }
@@ -1815,7 +1827,8 @@ Window {
                 width: parent.width
                 height: 30
                 radius: 6
-                visible: !atlas.selection.geometry || !["LineString", "MultiLineString"].includes(atlas.selection.geometry.type)
+                visible: (atlas.selection.properties || {}).layer !== "evidence"
+                         && (!atlas.selection.geometry || !["LineString", "MultiLineString"].includes(atlas.selection.geometry.type))
                 color: traceOpenArea.pressed ? "#c9b28a" : "#e2d3b5"
                 Text {
                     anchors.centerIn: parent
@@ -1902,7 +1915,7 @@ Window {
                     anchors.fill: parent
                     onClicked: {
                         const bounds = atlas.selectionBounds;
-                        if ((atlas.selection.geometry || {}).type === "LineString") window.flyToLine(bounds);
+                        if ((atlas.selection.geometry || {}).type === "LineString" || (atlas.selection.properties || {}).layer === "evidence") window.flyToLine(bounds);
                         else map.fitBounds(bounds.west, bounds.south, bounds.east, bounds.north);
                     }
                 }
@@ -3599,6 +3612,41 @@ Window {
                 font.bold: true
                 lineHeight: 1.15
                 wrapMode: Text.WordWrap
+            }
+            Flow {
+                width: parent.width
+                spacing: 7
+                visible: (atlas.legendMeta.sketches || []).length > 0
+                Repeater {
+                    model: atlas.legendMeta.sketches || []
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: Math.min(parent.width, sketchName.implicitWidth + 20)
+                        height: sketchName.implicitHeight + 10
+                        radius: 5
+                        border.color: modelData.tint
+                        color: sketchButton.containsMouse ? "#fff9ef" : "#f6edd9"
+                        Text {
+                            id: sketchName
+                            anchors.centerIn: parent
+                            width: parent.width - 20
+                            elide: Text.ElideRight
+                            text: window.choose(modelData.title, modelData.titleEn)
+                            font.family: window.uiFont
+                            font.pixelSize: window.px(13)
+                            color: "#382a1c"
+                        }
+                        MouseArea {
+                            id: sketchButton
+                            objectName: "sketch-" + modelData.mapIndex
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            // Opening a hidden layer rebuilds the legend and destroys this delegate.
+                            onClicked: Qt.callLater(window.openSketch, Object.assign({}, modelData))
+                        }
+                    }
+                }
             }
             Flow {
                 width: parent.width

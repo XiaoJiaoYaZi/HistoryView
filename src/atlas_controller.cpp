@@ -572,6 +572,7 @@ void AtlasController::buildStyleJson() {
     addSource(QStringLiteral("atlas-labels"), labelData());
     addSource(QStringLiteral("atlas-ghost"), ghostData());
     const auto routes = corridorsForYear(year_);
+    addSource("atlas-evidence", indexedForYear(evidence_, "evidence", year_));
     addSource("atlas-corridors", routes);
     addSource("atlas-corridor-labels", corridorLabels(routes));
     addSource("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
@@ -701,6 +702,16 @@ void AtlasController::buildStyleJson() {
          QJsonObject{{QStringLiteral("fill-color"), QStringLiteral("#9fc5ce")},
                      {QStringLiteral("fill-opacity"), 0.35}}},
         {QStringLiteral("layout"), layerOptions(QJsonObject{}, visible(QStringLiteral("history-paleo-sea")))},
+    });
+
+    // Interpretive areas are translucent and never enter the administrative snapshot.
+    const QJsonArray evidenceTint{"to-color", getProperty("tint")};
+    layers.append(QJsonObject{
+        {"id", "history-evidence-fill"}, {"type", "fill"}, {"source", "atlas-evidence"},
+        {"filter", QJsonArray{"==", QJsonArray{"geometry-type"}, "Polygon"}},
+        {"layout", layerOptions({}, visible("history-evidence-fill"))},
+        {"paint", QJsonObject{{"fill-color", evidenceTint}, {"fill-opacity", 0.30},
+                              {"fill-outline-color", "rgba(0,0,0,0)"}}}
     });
 
     layers.append(QJsonObject{
@@ -850,6 +861,14 @@ void AtlasController::buildStyleJson() {
                          3, 1.0, 0.65}},
              {QStringLiteral("line-opacity"), 0.8},
          }},
+    });
+
+    layers.append(QJsonObject{
+        {"id", "history-evidence-line"}, {"type", "line"}, {"source", "atlas-evidence"},
+        {"layout", layerOptions(QJsonObject{{"line-join", "round"}}, visible("history-evidence-line"))},
+        {"paint", QJsonObject{{"line-color", evidenceTint}, {"line-dasharray", QJsonArray{3, 2}},
+                              {"line-width", QJsonArray{"case", QJsonArray{"==", QJsonArray{"geometry-type"}, "LineString"}, 3.6, 1.5}},
+                              {"line-opacity", 0.92}}}
     });
 
     const QJsonArray routeColor{QStringLiteral("match"), getProperty(QStringLiteral("_routeGroup")),
@@ -1253,6 +1272,9 @@ bool AtlasController::load(const QString& dataDir, int year, const QSize& viewpo
         maxYear_ = dynasties_.last().toObject().value(QStringLiteral("toYear")).toInt();
     }
 
+    evidence_ = emptyCollection();
+    if (QFileInfo::exists(dataDir_ + "/layers/evidence.geojson") && !readLayer("evidence", &evidence_))
+        return fail(error_, error);
     if (!readLayer(QStringLiteral("corridors"), &corridors_) ||
         !readLayer(QStringLiteral("settlements"), &settlements_) ||
         !readLayer(QStringLiteral("milestones"), &milestones_) ||
@@ -1510,6 +1532,7 @@ bool AtlasController::applyYear(int year, bool flight) {
         else emit sourceUpdated(id, params);
     };
     const auto routes = corridorsForYear(year_);
+    update("atlas-evidence", indexedForYear(evidence_, "evidence", year_));
     update("atlas-corridors", routes);
     update("atlas-corridor-labels", corridorLabels(routes));
     update("atlas-corridors-focus", corridorFocus_.isEmpty() ? emptyCollection() : routes);
@@ -1555,6 +1578,7 @@ void AtlasController::setLayerVisible(const QString& layer, bool visible) {
     if (old == visible) return;
     layerVisibility_.insert(layer, visible);
     emit layerVisibilityChanged(layer, visible);
+    if (layer == "history-evidence-fill") rebuildLegend();
     if (layer == QStringLiteral("history-milestones")) {
         const bool nextTerritoryOnly = !visible;
         if (territoryOnly_ != nextTerritoryOnly) {
@@ -1583,6 +1607,12 @@ void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
     if (group == QStringLiteral("hydro")) {
         layers = {QStringLiteral("history-paleo-sea"), QStringLiteral("history-hydro-lakes"),
                   QStringLiteral("history-hydro-rivers"), QStringLiteral("history-hydro-labels")};
+    } else if (group == "evidence") {
+        layers = {"history-evidence-fill", "history-evidence-line"};
+        if (!visible) {
+            if (selection_.value("properties").toMap().value("layer") == "evidence") clearSelection();
+            if (hoverInfo_.value("properties").toMap().value("layer") == "evidence") clearHover();
+        }
     } else if (group == QStringLiteral("terrain")) {
         if (hasTerrain_) layers.append(QStringLiteral("history-terrain"));
         if (hasTerrainTiles_) layers.append(QStringLiteral("history-terrain-tiles"));
@@ -2226,6 +2256,17 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
         if (source.isEmpty()) source = sourceText(properties.value("dynasty").toString(), properties.value("year").toInt());
         if (!source.isEmpty())
             lines << tr(QStringLiteral("出处：%1"), QStringLiteral("Source: %1")).arg(source);
+    } else if (layer == "evidence") {
+        kind = tr("史料示意", "Historical sketch");
+        cardTitle = localize(title, properties.value("title_en").toString());
+        subtitle = formatYearLocalized(year_) + " · " + localize(properties.value("kind").toString(),
+                                                                  properties.value("kind_en").toString());
+        for (const QString field : {"detail", "limits"}) {
+            const auto text = localize(properties.value(field).toString(), properties.value(field + "_en").toString());
+            if (!text.isEmpty()) lines << text;
+        }
+        const auto source = properties.value("source").toString();
+        if (!source.isEmpty()) lines << tr("出处　", "Sources  ") + source;
     } else if (!key.isEmpty() && properties.contains(QStringLiteral("summary"))) {
         kind = properties.value("kind").toString() == "wall" ? tr("长城", "Great Wall") : tr("交通", "Route");
         cardTitle = localize(title, properties.value(QStringLiteral("title_en")).toString());
@@ -2339,6 +2380,7 @@ QJsonObject AtlasController::mapRecord(const QString& group, int index, int year
     else if (group == "pass") source = &passes_;
     else if (group == "river") source = &hydroRivers_;
     else if (group == "lake") source = &hydroLakes_;
+    else if (group == "evidence") source = &evidence_;
     else if (group == "corridor") source = &corridors_;
     else if (group == "milestone") source = &milestones_;
     if (!source) return {};
@@ -2376,6 +2418,7 @@ bool AtlasController::openMapResult(const QVariantMap& result) {
     closePlaceTrace();
     closePerson();
     if (group == "settlement") setLayerGroupVisible("settlements", true);
+    if (group == "evidence") setLayerGroupVisible("evidence", true);
     if (group == "river" || group == "lake") setLayerGroupVisible("hydro", true);
     if (group == "milestone") setLayerGroupVisible("milestones", true);
     if (group == "corridor") {
@@ -2399,9 +2442,13 @@ QVariantMap AtlasController::pickHit(const QVariantList& hits) const {
         const QVariantMap hit = value.toMap();
         const QVariantMap properties = hit.value(QStringLiteral("properties")).toMap();
         int score = 1;
-        if (properties.contains(QStringLiteral("ancient"))) score = 4;
-        else if (properties.contains(QStringLiteral("headline"))) score = 5;
-        else if (properties.contains(QStringLiteral("range_zh"))) score = 4;
+        if (properties.value("_atlasGroup") == "evidence") {
+            if (!layerVisibility_.value("history-evidence-fill", true)) continue;
+            // Keep cities and battles clickable. A boundary drawn on a river takes precedence over it.
+            score = properties.value("kindCode") == "agreement" ? 4 : 1;
+        } else if (properties.contains(QStringLiteral("ancient"))) score = 5;
+        else if (properties.contains(QStringLiteral("headline"))) score = 6;
+        else if (properties.contains(QStringLiteral("range_zh"))) score = 5;
         else if (properties.value("_atlasGroup").toString() == "river" ||
                  properties.value("_atlasGroup").toString() == "lake" ||
                  properties.value("_atlasGroup").toString() == "corridor") score = 3;
@@ -2491,6 +2538,8 @@ void AtlasController::clearHover() {
 }
 
 QJsonObject AtlasController::highlightData(const QVariantMap& card) const {
+    // Do not paint a solid highlight over a deliberately dashed reference course.
+    if (card.value("properties").toMap().value("kindCode") == "agreement") return emptyCollection();
     const QVariant geometry = card.value(QStringLiteral("geometry"));
     if (!geometry.isValid() || geometry.isNull()) return emptyCollection();
     const QJsonObject feature{
@@ -2601,6 +2650,20 @@ void AtlasController::rebuildLegend() {
                 caption = english ? "Selected sites by polity. No borders shown." : "城址按政权分色，未绘疆界";
         }
     }
+    QVariantList sketches;
+    const auto features = evidence_.value("features").toArray();
+    for (int i = 0; i < features.size(); ++i) {
+        const auto p = features.at(i).toObject().value("properties").toObject();
+        if (!visibleAtYear(p, year_)) continue;
+        sketches.append(QVariantMap{{"mapGroup", "evidence"}, {"mapIndex", i}, {"year", year_},
+                                    {"title", p.value("title").toString()}, {"titleEn", p.value("title_en").toString()},
+                                    {"tint", p.value("tint").toString()}});
+    }
+    if (!sketches.isEmpty()) {
+        caption = english ? "Historical sketches · approximate extent" : "史料示意 · 范围为推定";
+        if (!layerVisibility_.value("history-evidence-fill", true))
+            caption = english ? "Sketches hidden · select one to show" : "示意已隐藏，点选下方条目恢复";
+    }
     bool hasNeighbors = false;
     for (const QJsonValue& value : snapshot_.value(QStringLiteral("features")).toArray()) {
         const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
@@ -2643,6 +2706,8 @@ void AtlasController::rebuildLegend() {
         {QStringLiteral("phaseCount"), phases.size()},
         {QStringLiteral("dots"), dots},
         {QStringLiteral("hasNeighbors"), hasNeighbors},
+        {"sketches", sketches},
+        {"sketchesVisible", layerVisibility_.value("history-evidence-fill", true)},
         {QStringLiteral("hasPasses"), dynastyKey_ != QStringLiteral("prc") && !legendBounds(QStringLiteral("passes")).isEmpty()},
         {QStringLiteral("corridors"), corridors},
         {QStringLiteral("focusGroup"), corridorFocus_},
@@ -3102,6 +3167,20 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
     };
     searchWater(hydroRivers_, "river");
     searchWater(hydroLakes_, "lake");
+    const auto sketches = evidence_.value("features").toArray();
+    for (int i = 0; i < sketches.size(); ++i) {
+        const auto p = sketches.at(i).toObject().value("properties").toObject();
+        const auto title = p.value("title").toString();
+        const auto en = p.value("title_en").toString();
+        if (!matches(title) && !matches(en) && !matches(p.value("aliases").toString()) &&
+            !matches(p.value("kind").toString()) && !matches(p.value("kind_en").toString()) &&
+            !matches("史料示意") && !matches("Historical sketches")) continue;
+        const int year = visibleAtYear(p, year_) ? year_ : p.value("appear").toInt();
+        if (!year || !visibleAtYear(p, year)) continue;
+        const auto date = english ? QString::number(std::abs(year)) + (year < 0 ? " BCE" : " CE") : formatYear(year);
+        add("史料示意", localized(title, en), year, date + " · " + localized(p.value("kind").toString(),
+            p.value("kind_en").toString()), {}, {}, "evidence", i);
+    }
     for (const QJsonValue& value : snapshot_.value(QStringLiteral("features")).toArray()) {
         const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
         const QString layer = p.value(QStringLiteral("layer")).toString();
@@ -3155,7 +3234,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         {QStringLiteral("名关"), QStringLiteral("Pass")},
         {QStringLiteral("水系"), QStringLiteral("Water")},
         {QStringLiteral("交通"), QStringLiteral("Route")},
-        {"战役", "Battle"}, {"长城", "Great Wall"},
+        {"战役", "Battle"}, {"长城", "Great Wall"}, {"史料示意", "Historical sketch"},
         {QStringLiteral("政区"), QStringLiteral("Region")},
         {QStringLiteral("州道"), QStringLiteral("Prefecture")},
     };

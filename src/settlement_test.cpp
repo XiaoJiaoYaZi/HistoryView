@@ -96,6 +96,15 @@ private slots:
             QFile file(dir.filePath(path));
             return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
         };
+        QVERIFY(writeFixture("layers/evidence.geojson", R"({"type":"FeatureCollection","features":[
+            {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[116,30],[118,30],[118,32],[116,32],[116,30]]]},
+             "properties":{"layer":"evidence","title":"蓝湾守区","title_en":"Blue Bay","kind":"推定防区",
+                 "kind_en":"Inferred area","detail":"岛志记守军。","limits":"外缘待考。","source":"Island notes",
+                 "appear":1419,"vanish":1420,"tint":"#226699","aliases":"海堡"}},
+            {"type":"Feature","geometry":{"type":"LineString","coordinates":[[117,30],[117,32]]},
+             "properties":{"layer":"evidence","title":"红湾约界","title_en":"Red Bay","kindCode":"agreement",
+                 "appear":1420,"vanish":1421,"tint":"#995511"}}
+        ]})"));
         QVERIFY(writeFixture("layers/milestones.geojson", R"({"type":"FeatureCollection","features":[
             {"type":"Feature","geometry":{"type":"Point","coordinates":[117,31]},
              "properties":{"layer":"battle","year":1419,"dynasty":"isles","headline":"星港之战","label":"星港",
@@ -228,6 +237,62 @@ private slots:
         QSignalSpy visibility(&atlas, &AtlasController::layerVisibilityChanged);
         atlas.setYear(1419);
         QCOMPARE(visibility.size(), 0);
+    }
+
+    void datedSketches() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1418, QSize(1000, 680), &error), qPrintable(error));
+        QVERIFY(atlas.legendMeta()["sketches"].toList().isEmpty());
+        QJsonArray features, cities, battles, rivers;
+        connect(&atlas, &AtlasController::sourceUpdated, this, [&](const QString& id, const QVariantMap& params) {
+            const auto records = QJsonDocument::fromJson(params.value("data").toByteArray()).object()["features"].toArray();
+            if (id == "atlas-evidence") features = records;
+            if (id == "atlas-settlements") cities = records;
+            if (id == "atlas-milestones") battles = records;
+            if (id == "atlas-hydro-rivers") rivers = records;
+        });
+        QCOMPARE(atlas.search("inferred area").size(), 1);
+        const auto found = atlas.search("海堡");
+        QCOMPARE(found.size(), 1);
+        QVERIFY(atlas.openMapResult(found.first().toMap()));
+        QCOMPARE(atlas.year(), 1419);
+        QCOMPARE(features.size(), 1);
+        auto hit = features.first().toObject().toVariantMap();
+        hit.remove("geometry");
+        atlas.selectFeatures({hit});
+        QCOMPARE(atlas.selectionBounds()["east"].toDouble(), 118.0);
+        QVERIFY(atlas.selection()["body"].toString().contains("外缘待考"));
+        QVERIFY(atlas.selection()["body"].toString().contains("Island notes"));
+        QCOMPARE(cities.size(), 1);
+        QCOMPARE(battles.size(), 2);
+        atlas.selectFeatures({hit, battles.first().toObject().toVariantMap()});
+        QCOMPARE(atlas.activeMilestoneIndex(), 0);
+        atlas.selectFeatures({hit, cities.first().toObject().toVariantMap()});
+        QCOMPARE(atlas.selection()["title"].toString(), "East Bay");
+        atlas.selectFeatures({hit});
+        atlas.hoverFeatures({hit});
+        atlas.setLayerGroupVisible("evidence", false);
+        QVERIFY(atlas.selection().isEmpty() && atlas.hoverInfo().isEmpty());
+        atlas.selectFeatures({hit});
+        QVERIFY(atlas.selection().isEmpty());
+        QSignalSpy visibility(&atlas, &AtlasController::layerVisibilityChanged);
+        QVERIFY(atlas.openMapResult(atlas.legendMeta()["sketches"].toList().first().toMap()));
+        QVERIFY(visibility.contains({QString("history-evidence-fill"), true}));
+        QVERIFY(visibility.contains({QString("history-evidence-line"), true}));
+        atlas.setLocale("en");
+        QVERIFY(atlas.openMapResult(atlas.search("Red Bay").first().toMap()));
+        QCOMPARE(atlas.year(), 1420);
+        QCOMPARE(features.size(), 1);
+        QCOMPARE(rivers.size(), 1);
+        atlas.selectFeatures({rivers.first().toObject().toVariantMap(), features.first().toObject().toVariantMap()});
+        QCOMPARE(atlas.selection()["title"].toString(), "Red Bay");
+        QCOMPARE(atlas.selection()["geometry"].toMap()["type"].toString(), "LineString");
+        atlas.selectFeatures({hit});
+        QVERIFY(atlas.selection().isEmpty());
+        atlas.setYear(1421);
+        QVERIFY(features.isEmpty());
+        QVERIFY(atlas.legendMeta()["sketches"].toList().isEmpty());
     }
 
     void referenceWater() {
@@ -470,7 +535,12 @@ private slots:
         const auto clickLink = [&](const QString& name) {
             target = name;
             QTRY_VERIFY(findButton(window->contentItem()));
+            // Wait for the new delegates to be positioned before mapping their centers.
+            QSignalSpy frame(window.data(), &QQuickWindow::frameSwapped);
+            window->update();
+            QTRY_VERIFY(!frame.isEmpty());
             auto* button = findButton(window->contentItem());
+            QVERIFY(button);
             const auto center = button->mapToScene(button->boundingRect().center()).toPoint();
             QTest::mouseClick(window.data(), Qt::LeftButton, Qt::NoModifier, center);
         };
@@ -480,6 +550,20 @@ private slots:
         clickLink("related-milestone-1419");
         QTRY_COMPARE(atlas.year(), 1419);
         QTRY_COMPARE(atlas.selection()["title"].toString(), "星港之战");
+        auto* layers = window->findChild<QQuickItem*>("layerPanel");
+        QVERIFY(layers);
+        window->setProperty("layerPanelOpen", true);
+        QTRY_COMPARE(layers->opacity(), 1.0);
+        clickLink("layer-toggle-evidence");
+        QTRY_VERIFY(!atlas.legendMeta()["sketchesVisible"].toBool());
+        window->setProperty("layerPanelOpen", false);
+        if (window->property("adaptive").toBool()) window->setProperty("sheet", "legend");
+        clickLink("sketch-0");
+        QTRY_VERIFY(window->property("canRead").toBool());
+        QTRY_COMPARE(atlas.selection()["title"].toString(), "蓝湾守区");
+        QVERIFY(atlas.legendMeta()["sketchesVisible"].toBool());
+        QTRY_VERIFY(visible(30, 116) && visible(32, 118));
+        QVERIFY(atlas.openMapResult(atlas.search("xinggang").first().toMap()));
         clickLink("journey-ada");
         QTRY_VERIFY(atlas.personActive());
         QCOMPARE(atlas.personInfo()["key"].toString(), "ada");

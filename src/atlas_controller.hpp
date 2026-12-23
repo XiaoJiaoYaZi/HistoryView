@@ -328,6 +328,7 @@ private:
     QJsonObject manifest_;
     QJsonObject corridors_;
     QJsonObject settlements_;
+    QJsonObject evidence_;
     QJsonObject milestones_;
     QJsonObject neighbors_;
     QJsonObject hydroRivers_;

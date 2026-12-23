@@ -29,6 +29,14 @@ scripts\history-view.cmd --year 1415
 
 有 `adminPath` 的点位还可按 `role` 和 `affiliation` 搜索。例如可把一组待考的记录设为独立的灰色图例项，并在 `adminNote` 说明原因。
 
+### 按年份显示史料示意
+
+可选文件 `layers/evidence.geojson` 是 GeoJSON FeatureCollection。用 `Polygon` 表示半透明推定范围，用 `LineString` 表示参照线。两者都用虚线绘制轮廓或线段。每条记录在 `properties` 设置 `layer` 为 `evidence`，用 `appear`（含）和 `vanish`（不含）限定年份，用 `tint` 指定颜色。示意层独立于行政快照，可与 `historicalBoundaries` 为 `false` 的图册一起使用。
+
+`title` 与 `kind` 用于图例或详情，`detail` 写史实依据，`limits` 写推定限制，`source` 标记出处。前四项可提供带 `_en` 后缀的英文版本。搜索匹配标题、类别及 `aliases`。当年有记录时，图层面板可关闭“史料示意”。从图例或搜索打开条目会重新显示图层并定位。
+
+城址和战役优先于示意面响应点击。借河道标出协议所涉河流时，用 `kindCode` 为 `agreement` 的线段。它与河流重叠时优先响应，选中后保留原色虚线。示意面不用于判定政区归属。
+
 ## 战役与人物行迹
 
 战役可用 `relatedSeatId` 指定城址的正整数 `seatId`，用 `relatedSeatYear` 指定打开该城址的年份。客户端只在目标年份找到唯一匹配时提供城址按钮。指定年份的城址详情会列出对应的战事，点击即可切换到战役发生年。城址和战役可以共用坐标，关联只依据显式编号与年份。

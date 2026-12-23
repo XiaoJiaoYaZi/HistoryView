@@ -371,6 +371,7 @@ int main(int argc, char* argv[]) {
         return true;
     };
     QStringList queryLayers = {
+        QStringLiteral("history-evidence-fill"), QStringLiteral("history-evidence-line"),
         QStringLiteral("history-polity-fill"), QStringLiteral("history-polity-border"),
         QStringLiteral("history-region-border"), QStringLiteral("history-settlements"),
         QStringLiteral("history-capitals"), QStringLiteral("history-passes"), QStringLiteral("history-milestones"),
