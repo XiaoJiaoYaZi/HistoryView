@@ -9,3 +9,5 @@ thirdparty/mapnative/licenses/*.license -whitespace
 data/**/*.json text eol=lf
 data/**/*.geojson text eol=lf
 data/atlas/GPL-3.0.txt -text -whitespace
+data/atlas/**/*.md text eol=lf
+data/atlas/SHA256SUMS text eol=lf
