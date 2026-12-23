@@ -109,6 +109,7 @@ test('historical preview excludes modern and prefecture layers and preserves all
     const entries = Object.values(read(path.join(out, 'content', file)));
     assert.ok(entries.every(p => p.dynastyKey !== 'prc' && (p.stops || []).every(s => s.year <= 1948)));
   }
+  assert.match(run('--extended-research', '--modern-events', 'events.json').stderr, /Conflicting dataset modes/);
   assert.match(run('--historical-only').stderr, /unrelated directory|new output directory/);
   assert.match(run().stderr, /unrelated directory/);
   assert.match(run('--extended-research').stderr, /unrelated directory/);

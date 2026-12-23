@@ -170,6 +170,9 @@ Window {
             if ((result.kind === "事件" || result.kindEn === "Event")
                 && atlas.activeMilestone.coord !== undefined
                 && atlas.activeMilestone.coord.length === 2) {
+                // A search flight takes precedence over the overview queued by the year change.
+                modernFocusTimer.stop();
+                window.modernCameraPending = false;
                 window.eventsCollapsed = false;
                 atlas.closePlaceTrace();
                 atlas.clearSelection();
@@ -1465,9 +1468,18 @@ Window {
             currentIndex: atlas.activeMilestoneIndex
             highlightFollowsCurrentItem: false
             function reveal() {
-                if (visible && currentIndex >= 0 && currentIndex < count)
-                    positionViewAtIndex(currentIndex, ListView.Beginning);
+                const target = atlas.activeMilestoneIndex;
+                if (!visible || target < 0 || target >= count) return;
+                forceLayout();
+                positionViewAtIndex(target, target === count - 1 ? ListView.End : ListView.Beginning);
+                // Wrapped source text can change the last delegate's height after a model reset.
+                if (target === count - 1) Qt.callLater(function() {
+                    if (target !== atlas.activeMilestoneIndex || !visible) return;
+                    forceLayout();
+                    positionViewAtEnd();
+                });
             }
+            onModelChanged: Qt.callLater(reveal)
             onCurrentIndexChanged: Qt.callLater(reveal)
             onVisibleChanged: Qt.callLater(reveal)
             onHeightChanged: Qt.callLater(reveal)
@@ -1480,6 +1492,7 @@ Window {
                 readonly property bool active: index === atlas.activeMilestoneIndex
                 width: eventListView.width
                 height: eventText.implicitHeight + 16
+                onHeightChanged: if (active) Qt.callLater(eventListView.reveal)
                 radius: 6
                 color: active ? "#fdf5e3" : (eventRowArea.containsMouse ? "#eadcc2" : "transparent")
                 border.width: active ? 1 : 0

@@ -335,6 +335,37 @@ private slots:
         QTRY_VERIFY(!searchInput_->hasActiveFocus());
     }
 
+    void searchModernEventAcrossPeriods() {
+        auto* map = window_->findChild<MapItem*>();
+        QVERIFY(map);
+        QTRY_VERIFY(map->isLoaded());
+        atlas_.setYear(1948);
+        const QString previous = atlas_.snapshotKey();
+        QVERIFY(previous != "s_prc");
+        searchInput_->setProperty("text", QStringLiteral("嫦娥六号"));
+        QTRY_VERIFY(!window_->property("searchResults").toList().isEmpty());
+        QCOMPARE(window_->property("searchResults").toList().first().toMap().value("year").toInt(), 2024);
+        QQuickItem* item = nullptr;
+        QTRY_VERIFY((item = searchResultAt(0)) != nullptr);
+        window_->requestActivate();
+        QTest::qWait(100);
+        QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, centerOf(item));
+        QTRY_COMPARE(atlas_.year(), 2024);
+        QCOMPARE(atlas_.snapshotKey(), QStringLiteral("s_prc"));
+        QCOMPARE(atlas_.activeMilestone().value("site").toString(), QStringLiteral("四子王旗"));
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(map->longitude() - 111.7) < 0.1 && qAbs(map->latitude() - 41.5) < 0.1, 4000);
+        QTRY_VERIFY(window_->property("milestoneVisible").toBool());
+        atlas_.setYear(2026);
+        auto* list = window_->findChild<QQuickItem*>("eventList");
+        QVERIFY(list);
+        QTRY_VERIFY(list->property("atYEnd").toBool());
+        atlas_.setYear(1949);
+        QCOMPARE(atlas_.activeMilestone().value("year").toInt(), 1949);
+        atlas_.setYear(1948);
+        QCOMPARE(atlas_.snapshotKey(), previous);
+        QVERIFY(atlas_.activeMilestone().value("year").toInt() < 1949);
+    }
+
     void searchTopicAndEventResults() {
         searchInput_->setProperty("text", QStringLiteral("杜甫"));
         QTRY_VERIFY(window_->property("searchResults").toList().size() > 0);

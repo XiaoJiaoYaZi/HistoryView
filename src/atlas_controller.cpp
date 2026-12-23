@@ -1499,8 +1499,10 @@ bool AtlasController::applyYear(int year, bool flight) {
 
     if (dynastyChanged) updateFonts();
     if (snapshotChanged) {
-        previousSnapshot_ = oldSnapshot;
-        previousSnapshotKey_ = oldSnapshotKey;
+        // An event-only period must not inherit borders from the last historical view.
+        const bool blankPhase = snapshot.value(QStringLiteral("features")).toArray().isEmpty();
+        previousSnapshot_ = blankPhase ? emptyCollection() : oldSnapshot;
+        previousSnapshotKey_ = blankPhase ? QString() : oldSnapshotKey;
         snapshot_ = snapshot;
         // Reuse the original files rather than serializing both polygon sets on the GUI thread.
         const auto polygons = [](const QByteArray& bytes) {
@@ -1509,10 +1511,11 @@ bool AtlasController::applyYear(int year, bool flight) {
         };
         const auto oldBytes = snapshotBytes_;
         snapshotBytes_ = snapshotCache_.object(snapKey)->bytes;
+        const auto ghost = polygons(blankPhase ? snapshotBytes_ : oldBytes);
         emit sourceUpdated(QStringLiteral("atlas"), polygons(snapshotBytes_));
         emit sourceUpdated(QStringLiteral("atlas-labels"), sourceParams(labelData()));
-        if (flight) submitYearSource(QStringLiteral("atlas-ghost"), polygons(oldBytes));
-        else emit sourceUpdated(QStringLiteral("atlas-ghost"), polygons(oldBytes));
+        if (flight) submitYearSource(QStringLiteral("atlas-ghost"), ghost);
+        else emit sourceUpdated(QStringLiteral("atlas-ghost"), ghost);
     }
 
     bool focusChanged = false;

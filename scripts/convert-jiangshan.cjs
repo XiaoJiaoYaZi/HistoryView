@@ -41,10 +41,12 @@ function parseArgs(argv) {
   let withAudio = false;
   let historicalOnly = true;
   let explicitHistorical = false;
+  let modernEvents;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--upstream' && argv[i + 1]) upstream = path.resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) out = path.resolve(argv[++i]);
+    else if (arg === '--modern-events' && argv[i + 1]) modernEvents = path.resolve(argv[++i]);
     else if (arg === '--historical-only') explicitHistorical = true;
     else if (arg === '--extended-research') historicalOnly = false;
     else if (arg === '--with-prefectures') withPrefectures = true;
@@ -53,6 +55,7 @@ function parseArgs(argv) {
     else if (arg === '--help' || arg === '-h') {
       console.log('Usage: node scripts/convert-jiangshan.cjs [--upstream <dir>] [--out <dir>]');
       console.log('  --historical-only   default: 403 BCE to 1948, no prefectures or modern provinces');
+      console.log('  --modern-events <json>  extend the timeline with events only, without modern boundaries');
       console.log('  --extended-research opt into the separate legacy dataset with modern layers');
       console.log('  --with-prefectures  include CHGIS/Hartwell prefectures for local academic use only');
       console.log('  --with-terrain      copy local terrain_relief.webp for the optional terrain layer');
@@ -63,11 +66,11 @@ function parseArgs(argv) {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
-  if (!historicalOnly && explicitHistorical) throw new Error('Conflicting dataset modes');
+  if (!historicalOnly && (explicitHistorical || modernEvents)) throw new Error('Conflicting dataset modes');
   if (historicalOnly && (withPrefectures || withAudio))
     throw new Error('--historical-only cannot be combined with prefectures or audio');
   out ??= path.join(ROOT, 'history-data', historicalOnly ? 'historical' : 'converted');
-  return { upstream, out, withPrefectures, withTerrain, withAudio, historicalOnly };
+  return { upstream, out, withPrefectures, withTerrain, withAudio, historicalOnly, modernEvents };
 }
 
 function copyDirFiles(src, dst, filter = () => true) {
@@ -106,14 +109,16 @@ function loadDynasties(upstream) {
   }));
 }
 
-function extendPrcMilestones(upstream, layerOut) {
+function extendPrcMilestones(upstream, layerOut, supplement) {
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(upstream, 'js', 'map_data.js'), 'utf8'), sandbox, {
     filename: 'map_data.js',
   });
   const prc = (sandbox.window.DYNASTY_DATA || []).find((d) => d.key === 'prc');
-  const modern = readLocalMilestones();
+  const modern = supplement ? JSON.parse(fs.readFileSync(supplement, 'utf8')) : readLocalMilestones();
+  if (supplement && (!prc?.milestones?.length || !Number.isInteger(modern.coverageEndYear) ||
+      !Array.isArray(modern.events) || !modern.events.length)) throw new Error('Invalid modern chronology');
   const milestonesPath = path.join(layerOut, 'milestones.geojson');
   if (!fs.existsSync(milestonesPath)) throw new Error(`Missing ${milestonesPath}`);
   const collection = JSON.parse(fs.readFileSync(milestonesPath, 'utf8'));
@@ -123,6 +128,10 @@ function extendPrcMilestones(upstream, layerOut) {
       .map((feature) => feature.properties.year)
   );
   const add = (year, headline, headlineEn, site, siteEn, coord, source) => {
+    if (supplement && (!Number.isInteger(year) || year < 1949 || year > modern.coverageEndYear ||
+        seenYears.has(year) || !headline || !site || !Array.isArray(coord) || coord.length !== 2 ||
+        !coord.every(Number.isFinite) || Math.abs(coord[0]) > 180 || Math.abs(coord[1]) > 90))
+      throw new Error(`Invalid or duplicate modern milestone: ${year}`);
     if (!Array.isArray(coord) || coord.length !== 2 || seenYears.has(year)) return;
     seenYears.add(year);
     const properties = {
@@ -141,9 +150,11 @@ function extendPrcMilestones(upstream, layerOut) {
     });
   };
   for (const m of (prc && prc.milestones) || [])
-    add(m.year, m.headline, '', m.site, '', m.coord, '');
-  for (const m of modern.events || [])
+    add(m.year, m.headline, '', m.site, '', m.coord, supplement ? '江山时序 Jiangshan Atlas · js/map_data.js' : '');
+  for (const m of modern.events || []) {
+    if (supplement && (!m.source || !m.headlineEn || !m.siteEn)) throw new Error(`Incomplete modern milestone: ${m.year}`);
     add(m.year, m.headline, m.headlineEn, m.site, m.siteEn, m.coord, m.source);
+  }
   fs.writeFileSync(milestonesPath, JSON.stringify(collection), 'utf8');
   return {
     count: collection.features.filter((feature) => feature.properties.dynasty === 'prc').length,
@@ -435,7 +446,7 @@ function buildStrategicPasses(upstream, layerOut, historicalOnly) {
   return features.length;
 }
 
-function buildContent(upstream, out, historicalOnly) {
+function buildContent(upstream, out, historicalOnly, modernEvents) {
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   for (const file of ['map_data.js', 'lore_core.js', 'lore_detail.js', 'milestone_sources.js', 'event_pinyin.js', 'i18n_dict.js']) {
@@ -518,9 +529,10 @@ function buildContent(upstream, out, historicalOnly) {
       const stops = detail?.stops ?? profile.stops;
       if (stops && profile.evCount !== undefined) profile.evCount = stops.length;
     }
-    delete englishLocale.dynasties?.prc;
-    for (const k of Object.keys(englishLocale.milestones || {}))
-      if (k.startsWith('prc:') || Number(k.split(':')[1]) > 1948) delete englishLocale.milestones[k];
+    if (!modernEvents) delete englishLocale.dynasties?.prc;
+    for (const k of Object.keys(englishLocale.milestones || {})) {
+      if (k.startsWith('prc:') ? !modernEvents : Number(k.split(':')[1]) > 1948) delete englishLocale.milestones[k];
+    }
   }
   for (const [name, value] of Object.entries(files)) {
     fs.writeFileSync(path.join(contentDir, name), JSON.stringify(value) + '\n', 'utf8');
@@ -756,7 +768,7 @@ function main() {
   }
 }
 
-function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, historicalOnly }) {
+function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, historicalOnly, modernEvents }) {
   const exportDir = path.join(out, '.reference-export');
   fs.mkdirSync(exportDir, { recursive: true });
 
@@ -794,8 +806,7 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
       }
     }
   }
-  const prcMilestones = historicalOnly ? null : extendPrcMilestones(upstream, layerOut);
-  const milestoneSiteCoords = enrichMilestoneSiteCoords(upstream, layerOut);
+  let prcMilestones = historicalOnly ? null : extendPrcMilestones(upstream, layerOut);
   const prcSettlements = historicalOnly ? null : extendPrcSettlements(upstream, layerOut);
   if (withTerrain) {
     const terrainSource = path.join(upstream, 'assets', 'terrain_relief.webp');
@@ -842,11 +853,22 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
         milestoneCount: events.filter(f => f.properties.dynasty === d.key).length };
     });
     if (next !== 1949 || seen.size !== 230 || dynasties.length !== 17) throw new Error('Expected 17 periods and 230 snapshots through 1948');
+    // Add a blank phase only after validating the unmodified historical export.
+    if (modernEvents) {
+      prcMilestones = extendPrcMilestones(upstream, layerOut, modernEvents);
+      const end = prcMilestones.coverageEndYear;
+      dynasties.push({ ...byKey.get('prc'), fromYear: next, toYear: end, focusYear: end,
+        phases: [{ snap: 's_prc', until: end + 1, overview: '' }] });
+      fs.writeFileSync(path.join(snapshotOut, 's_prc.geojson'), JSON.stringify({
+        type: 'FeatureCollection', features: [], bbox: [73.5, 18, 135.5, 53.8],
+      }));
+    }
   }
+  const milestoneSiteCoords = enrichMilestoneSiteCoords(upstream, layerOut);
   const prcDynasty = dynasties.find((d) => d.key === 'prc');
   if (prcDynasty) {
     prcDynasty.milestoneCount = prcMilestones.count;
-    prcDynasty.settlementCount = prcSettlements;
+    prcDynasty.settlementCount = prcSettlements ?? 0;
   }
   fs.writeFileSync(path.join(out, 'dynasties.json'), JSON.stringify(dynasties, null, 2) + '\n', 'utf8');
 
@@ -854,7 +876,7 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
   const modernStats = buildModernReferenceLayers(upstream, layerOut, historicalOnly);
   modernStats.passes = buildStrategicPasses(upstream, layerOut, historicalOnly);
   addStaticLabels(layerOut);
-  const contentStats = buildContent(upstream, out, historicalOnly);
+  const contentStats = buildContent(upstream, out, historicalOnly, modernEvents);
 
   const snapshotNames = new Set(
     fs.readdirSync(snapshotOut).filter((n) => n.endsWith('.geojson')).map((n) => n.replace(/\.geojson$/, ''))
@@ -899,7 +921,8 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
       if (layer.features.length !== 0) throw new Error(`Unexpected modern layer: ${key}`);
     }
   }
-  if (historicalOnly && (stats.files !== referenced.size || stats.emptySnapshots.length || stats.missingBbox ||
+  if (historicalOnly && (stats.files !== referenced.size || stats.missingBbox ||
+      (modernEvents ? stats.emptySnapshots.length !== 1 || stats.emptySnapshots[0] !== 's_prc.geojson' : stats.emptySnapshots.length) ||
       Object.keys(stats.layers).some(k => !['polity', 'region'].includes(k))))
     throw new Error('Unexpected historical snapshot or layer');
   console.log('[5/5] Writing manifest and attribution');
@@ -915,7 +938,10 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
       commit: upstreamCommit,
       exporter: fs.existsSync(referenceExporter) ? 'scripts/export_geojson.js' : null,
     },
-    coverage: historicalOnly ? { years: [-403, 1948], note: 'Historical preview only. No modern provinces.' } : {
+    coverage: modernEvents ? {
+      years: [-403, prcMilestones.coverageEndYear],
+      note: 'Historical geometry through 1948. From 1949 only events, terrain and hydrography, no administrative boundaries.',
+    } : historicalOnly ? { years: [-403, 1948], note: 'Historical preview only. No modern provinces.' } : {
       years: [-403, prcMilestones.coverageEndYear],
       note: 'Historical geometry covers 403 BCE through 1948. PRC years use the local empty PRC reference snapshot, modern reference layers and available events.',
     },
@@ -975,6 +1001,7 @@ function buildDataset({ upstream, out, withPrefectures, withTerrain, withAudio, 
     withAudio
       ? '- 古琴雅乐录音来自 Wikimedia Commons（逐曲核对 CC BY 或 CC BY-SA 及转码署名）；本地 `assets/audio/` 不随发布包分发。'
       : '- 古琴雅乐录音未包含在本次导出中。',
+    modernEvents ? '- 1949 年起使用江山时序事件与本地补录，出处见事件记录。无现代行政边界和邻国面。' :
     historicalOnly ? '- 已排除现代省界、省名、现代邻国面和 1949 年起的地图阶段。' : '- 已包含 DataV GeoAtlas 来源的省界、面和注记，离线发行权待核实。',
     '- 历史疆域与政区边界为示意性近似，不是测绘成果。',
     '',

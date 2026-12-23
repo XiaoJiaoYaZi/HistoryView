@@ -304,6 +304,18 @@ private slots:
 
         atlas.setYear(2025);
         QCOMPARE(atlas.activeMilestone().value(QStringLiteral("year")).toInt(), 2025);
+        atlas.setYear(1948);
+        QSignalSpy changes(&atlas, &AtlasController::sourceUpdated);
+        atlas.setYear(1949);
+        QCOMPARE(atlas.snapshotKey(), QStringLiteral("s_prc"));
+        bool cleared = false;
+        for (const auto& args : changes) {
+            if (args.first().toString() != "atlas-ghost") continue;
+            const auto data = QJsonDocument::fromJson(args.at(1).toMap().value("data").toByteArray()).object();
+            cleared = data.value("features").isArray() && data.value("features").toArray().isEmpty();
+        }
+        QVERIFY(cleared);
+        QVERIFY(!atlas.search(QStringLiteral("Winter Olympic")).isEmpty());
     }
 
     void placeTracePage() {

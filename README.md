@@ -26,6 +26,8 @@ scripts\history-view.cmd --year 250
 
 转换默认使用 `--historical-only`，校验公元前 403 年至 1948 年的 17 个时期、230 幅快照及其连续性。保留政权、一级政区、城址、人物、事件、交通与水系。排除郡州府层、现代省界、现代邻国面、现代事件扩展和录音。`--with-terrain` 读取上游地形图与可用的分级瓦片。输出目录必须尚不存在。转换结果只供本地研究。设置 `HISTORYVIEW_JIANGSHAN_SOURCE` 为可信源码的绝对路径后，可用 `node --test scripts/history-conversion-test.cjs` 检查转换结果。
 
+如需恢复现代编年，在上面的转换命令后加 `--modern-events ..\HistoryView-DataBuilder\history-modern-milestones.json`。相邻的本地构建器 `build_jiangshan.py` 已默认传入该参数。1949—2010 年的 12 条事件取自江山时序，2012—2026 年的 11 条事件取自单独保存的补录文件。现代阶段使用空的行政区快照，保留事件定位、水系和可选地形。与 `--extended-research` 互斥。可用 `scripts\history-view.cmd --year 2026` 打开最后一年。
+
 ## 无疆界图册
 
 外部图册可在 `manifest.json` 设置 `"historicalBoundaries": false`，同时为分期提供带 `bbox` 的空快照。图例用这个范围返回全图，图层面板隐去疆域、政区和邻国等选项。无行政边界的江山时序图册使用这种格式。解压数据包后用 `--history-data` 指向其中的 `converted` 目录。
