@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "name": "HistoryView public atlas",
+  "version": "2026.12.23-public",
+  "updated": "2026-12-23",
+  "attribution": "江山时序 Jiangshan Atlas · GPL-3.0\n© OpenStreetMap contributors · ODbL 1.0\nNatural Earth · Public domain",
+  "upstream": {
+    "repo": "https://github.com/DeanChensj/jiangshan-map",
+    "commit": "b738851666b7b18a22c2737846c5d321ab6b18b7",
+    "exporter": "scripts/export_geojson.js",
+    "publicSelection": "polity and region layers only, with independently published reference layers",
+    "filter": "HistoryView public snapshot screen removed polygons whose rings were fully shared with CHGIS/Hartwell or DataV reference segments"
+  },
+  "coverage": {
+    "years": [
+      -403,
+      2026
+    ],
+    "historicalSnapshots": 231,
+    "historicalPolygonsThrough": 1948,
+    "modernReferences": "OSM-derived city points, province labels and shared internal boundary lines from 2026-12-23",
+    "note": "Historical boundary geometry is schematic and incomplete in places. Modern references describe present-day geography."
+  },
+  "licences": {
+    "historicalAtlas": "GPL-3.0 as declared by Jiangshan Atlas for the exported polity, region, content and hydrography data",
+    "modernSettlementsAndProvinces": "© OpenStreetMap contributors · ODbL 1.0",
+    "worldLand": "Natural Earth 1:50m Land · public domain",
+    "terrain": "Jiangshan Atlas shaded relief and tiles · GPL-3.0 according to upstream documentation",
+    "modernEvents": "HistoryView supplement, distributed with this repository under GPL-3.0",
+    "excluded": "CHGIS/Hartwell-derived prefecture layer, DataV province areas, neighboring-country polygons, and audio are excluded"
+  },
+  "counts": {
+    "dynasties": 18,
+    "snapshots": 231,
+    "snapshotFeatures": 10584,
+    "featureLayers": {
+      "region": 4566,
+      "polity": 6018
+    },
+    "geometryTypes": {
+      "Polygon": 8646,
+      "MultiPolygon": 1938
+    },
+    "labels": 10584,
+    "modernEvents": 11,
+    "modernReference": {
+      "hydroRivers": 198,
+      "hydroLakes": 62,
+      "hydroPaleoSea": 9,
+      "hydroLabels": 97,
+      "modernProvinces": 70,
+      "modernProvinceLabels": 34,
+      "modernSettlements": 300
+    },
+    "terrainTiles": 283
+  },
+  "historicalBoundaries": true,
+  "schema": "GeoJSON and JSON source files are retained in editable form for inspection and modification."
+}

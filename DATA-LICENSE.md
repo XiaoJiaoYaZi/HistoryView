@@ -1,24 +1,33 @@
-# 数据与授权说明
+# HistoryView 数据与授权说明
 
-本项目的原创应用代码和 `examples/demo` 虚构示例按仓库的 [Apache License 2.0](LICENSE) 提供。第三方代码和二进制依赖沿用[各自的许可](thirdparty/mapnative/licenses/)，字体及其许可见[字体目录](src/fonts/README.md)。
+仓库中的程序代码按根目录 `LICENSE` 的 Apache-2.0 发布。`data/atlas` 是随仓库发布的独立数据集，适用的许可、署名和来源以该目录的 `README.md`、`ATTRIBUTION.md`、`manifest.json` 和 `SHA256SUMS` 为准。
 
-## 仓库包含什么
+## 公开图册
 
-`examples/demo` 只有手工绘制的虚构多边形和演示文字。构建时生成其余空图层，供离线启动和测试。示例中的地名、边界和事件没有历史或现实地理含义。
+公开图册来自 [江山时序 Jiangshan Atlas](https://github.com/DeanChensj/jiangshan-map)，固定在提交 `b738851666b7b18a22c2737846c5d321ab6b18b7`。HistoryView 只选取上游明示可按 GPL-3.0 发布的政权轮廓、一级政区、历史地名、事件、行迹、人物资料、水系和地形资源，并保留上游 GPL-3.0 文本和署名。
 
-## 外部数据
+为降低混合来源带来的再分发风险，公开版没有包含上游的郡、州、府级 `prefecture` 图层，也没有包含 DataV 现代省界面、现代邻国面和古琴录音。历史图形是示意性资料，不能作为测绘、边界或历史事实的权威依据。
 
-- 历史快照、真实地名索引、现代行政区、世界轮廓、地形和录音均须另行取得。请将本地资料放在 `history-data/` 或仓库外。可选世界轮廓位于外部目录的 `layers/world_countries.geojson`，自备数据的署名可写入 `manifest.json` 的 `attribution` 字段。
-- [CHGIS V6 官方条款](https://chgis.fas.harvard.edu/data/chgis/v6/) 限定学术研究用途并禁止再分发。不能依据本项目的许可证发布 CHGIS、Hartwell 或相关衍生边界。删除 `prefecture` 图层也不能证明其余几何独立于受限来源。
-- 本地转换脚本仅供有权使用相应资料的研究者使用。请分别核实江山时序、DataV、地形、音频及其他来源的许可。署名和格式转换不会授予再分发权。
-- 请勿将研究资料、导出结果或授权通信加入提交、附件、构建产物或公开下载。向 GitHub 发布数据、将数据放进移动应用、通过 TestFlight 或 App Store 分发是不同的使用范围，须逐项核实。
+`data/atlas/snapshots/` 保存 230 幅历史快照和 1 幅现代空快照。公开筛选时移除了完整复用 CHGIS、Hartwell 或 DataV 参考线段的多边形子面。筛选不能证明每一条剩余边线的独立来源，部分轮廓可能因此不完整。筛选脚本和审查摘要保留在构建者的私有工作目录，没有把受限输入文件带入本仓库。
 
-## 江山时序研究预览
+## OSM 数据
 
-[江山时序的来源说明](https://github.com/DeanChensj/jiangshan-map/blob/b738851666b7b18a22c2737846c5d321ab6b18b7/data/atlas/README.md)将政权轮廓归于 [historical-basemaps](https://github.com/aourednik/historical-basemaps)，将一级政区列为手绘，并注明缺少逐要素来源记录。郡州府中的 CHGIS V6 和 Hartwell 衍生数据另受原条款限制。上游打包脚本混合了不同来源，仓库的 GPL-3.0 标记不能覆盖所有输入。
+以下文件构成独立的 OSM 衍生数据库，按 ODbL 1.0 提供，并保留 © OpenStreetMap contributors 署名。
 
-默认的 `--historical-only` 限制导出的时期和图层，支持江山时序的河湖、古水域和地形。部分历史面与上游郡州府或现代省界存在相同边段，具体来源尚需复核。即便另行去除全部行政面，保留的城址、行迹、事件与文字仍需按各自许可审查。转换器随代码提供，生成的图册不随仓库或应用分发。
+- `data/atlas/layers/modern_settlements.geojson`
+- `data/atlas/layers/modern_provinces.geojson`
+- `data/atlas/layers/modern_province_labels.geojson`
 
-## 旧数据目录
+这些数据由 2026 年 12 月 23 日的 Overpass 查询结果筛选、简化和转换而来。项目没有使用 OSM 国界作为历史疆域，也没有把现代参照层解释为各历史年份的行政区。
 
-默认构建不合并自编城址、史料示意、外部自然地理图层或现代资料。可通过 `--modern-events` 额外加载本地现代事件补录，结合上游事件生成编年。该选项不导入现代行政区，补录文件不随应用仓库提供。原始上游脚本和旧版 `history-data/converted` 仍可能含受限研究资料，请保持隔离。只有明确指定数据路径时才使用旧图册。
+## 其他资源
+
+- `world_countries.geojson` 是 Natural Earth 1:50m Land，按 Natural Earth 条款作为公共领域资料使用
+- `assets/terrain_relief.webp` 和 `assets/terrain/` 是江山时序说明中发布的 GPL-3.0 地形晕渲和瓦片
+- `data/history-modern-milestones.json` 是 HistoryView 的现代事件补录，按 GPL-3.0 随代码发布
+
+发布应用时应同时保留 `data/atlas/ATTRIBUTION.md` 中的署名，并向用户提供对应许可文本。仓库里的数据许可不会替代 App Store 审核、地图展示合规、当地测绘法规或其他上架要求。使用者需要自行核对目标地区和发行渠道的要求。
+
+## 本地研究资料
+
+`HistoryView-DataBuilder` 的未筛选研究目录可能含 CHGIS、Hartwell 或其他不能随本项目再分发的输入。它不属于本仓库，也没有被本次提交引用。不要把研究目录、原始缓存或受限图层复制到公开仓库、安装包或应用商店包。

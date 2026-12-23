@@ -17,5 +17,7 @@
 *.mbtiles
 *.gpkg
 *.geojson
+!/data/atlas/layers/*.geojson
+!/data/atlas/snapshots/s_*.geojson
 !/examples/demo/snapshots/early.geojson
 !/examples/demo/snapshots/late.geojson

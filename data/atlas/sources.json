@@ -1,0 +1,66 @@
+{
+  "dataset": "HistoryView public atlas",
+  "updated": "2026-12-23",
+  "historical": {
+    "name": "Jiangshan Atlas / 江山时序",
+    "url": "https://github.com/DeanChensj/jiangshan-map",
+    "commit": "b738851666b7b18a22c2737846c5d321ab6b18b7",
+    "exporter": "scripts/export_geojson.js",
+    "license": "GPL-3.0",
+    "selection": [
+      "polity",
+      "region",
+      "content",
+      "hydrography",
+      "terrain"
+    ],
+    "excluded": [
+      "prefecture layer derived from CHGIS/Hartwell",
+      "DataV modern province areas",
+      "neighbor-country polygons",
+      "audio"
+    ],
+    "publicFilter": "Removed polygon subfaces whose complete rings were fully shared with the known CHGIS/Hartwell or DataV reference segments. Residual local overlaps are possible."
+  },
+  "osm": {
+    "license": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors",
+    "extracted": "2026-12-23",
+    "source": "Overpass FR",
+    "files": [
+      "layers/modern_settlements.geojson",
+      "layers/modern_provinces.geojson",
+      "layers/modern_province_labels.geojson"
+    ],
+    "processing": [
+      "filtered and deduplicated place nodes",
+      "rewrote labels for application search",
+      "simplified shared internal province lines to 0.004 degrees",
+      "did not use OSM country boundaries"
+    ]
+  },
+  "naturalEarth": {
+    "file": "layers/world_countries.geojson",
+    "source": "Natural Earth 1:50m Land",
+    "url": "https://github.com/nvkelso/natural-earth-vector",
+    "license": "Public domain"
+  },
+  "modernEvents": {
+    "file": "../history-modern-milestones.json",
+    "records": 11,
+    "years": [
+      2012,
+      2015,
+      2017,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025,
+      2026
+    ],
+    "license": "GPL-3.0"
+  }
+}

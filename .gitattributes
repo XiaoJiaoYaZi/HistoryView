@@ -4,4 +4,8 @@
 *.ttf binary
 *.otf binary
 *.cmd text eol=crlf
+*.webp binary
 thirdparty/mapnative/licenses/*.license -whitespace
+data/**/*.json text eol=lf
+data/**/*.geojson text eol=lf
+data/atlas/GPL-3.0.txt -text -whitespace

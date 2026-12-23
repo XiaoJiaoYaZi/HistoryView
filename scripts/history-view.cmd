@@ -8,7 +8,9 @@ if not exist "%exe%" (
 )
 call "%~dp0qt-env.cmd"
 if not defined MAPNATIVE_HISTORY_DATA if not defined MAPBOX_HISTORY_DATA (
-    if exist "%~dp0..\history-data\historical\manifest.json" (
+    if exist "%~dp0..\data\atlas\manifest.json" (
+        set "MAPNATIVE_HISTORY_DATA=%~dp0..\data\atlas"
+    ) else if exist "%~dp0..\history-data\historical\manifest.json" (
         set "MAPNATIVE_HISTORY_DATA=%~dp0..\history-data\historical"
     ) else if exist "%~dp0..\..\HistoryView-DataBuilder\jiangshan\preview\manifest.json" (
         set "MAPNATIVE_HISTORY_DATA=%~dp0..\..\HistoryView-DataBuilder\jiangshan\preview"

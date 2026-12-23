@@ -16,7 +16,7 @@ try {
     & (Join-Path $QtBin 'windeployqt.exe') --release --qmldir 'src\qml' --no-translations $exe
     if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
     Write-Host "Packaged: $exe"
-    Write-Host 'Runs the demo by default. Use --history-data for an external atlas.'
+    Write-Host 'Runs the repository atlas by default. Use --history-data for another atlas.'
 } finally {
     $env:PATH = $oldPath
     Pop-Location

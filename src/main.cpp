@@ -58,6 +58,8 @@ QString defaultDataDir() {
     if (!fromEnv.isEmpty()) return fromEnv;
     const QDir app(QCoreApplication::applicationDirPath());
     const QStringList candidates = {
+        app.filePath(QStringLiteral("../data/atlas")),
+        QDir::current().filePath(QStringLiteral("data/atlas")),
         app.filePath(QStringLiteral("../history-data/historical")),
         app.filePath(QStringLiteral("../../HistoryView-DataBuilder/jiangshan/preview")),
         QDir::current().filePath(QStringLiteral("history-data/historical")),
@@ -100,7 +102,7 @@ int main(int argc, char* argv[]) {
     parser.setApplicationDescription(QStringLiteral("HistoryView historical map (Qt Quick)"));
     parser.addHelpOption();
     QCommandLineOption dataOption(QStringLiteral("history-data"),
-                                  QStringLiteral("Converted atlas data directory (default: local historical atlas or built-in demo)."),
+                                  QStringLiteral("Atlas data directory (default: repository data/atlas or built-in demo)."),
                                   QStringLiteral("dir"));
     QCommandLineOption yearOption(QStringLiteral("year"),
                                   QStringLiteral("Atlas year (negative = BCE; default: 1415)."),
