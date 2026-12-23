@@ -151,6 +151,7 @@ public:
     Q_INVOKABLE void beginComparePerson();
     Q_INVOKABLE void addComparePerson(const QString& key);
     Q_INVOKABLE void removeComparePerson(const QString& key);
+    Q_INVOKABLE QStringList affiliationLayers() const;
     Q_INVOKABLE QVariantMap legendBounds(const QString& group) const;
     Q_INVOKABLE void hoverLegend(const QString& title);
     Q_INVOKABLE void selectLegend(const QString& title);

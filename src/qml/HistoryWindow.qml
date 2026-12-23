@@ -152,7 +152,7 @@ Window {
         "history-settlements", "history-capitals", "history-passes", "history-milestones", "history-milestone-labels",
         "history-corridors", "history-corridor-labels", "history-hydro-lakes", "history-hydro-rivers",
         "history-modern-provinces"
-    ]
+    ].concat(atlas.affiliationLayers())
 
     function openSearchResult(result) {
         if (result.topicSlug !== undefined && result.topicSlug.length > 0) {
@@ -489,7 +489,7 @@ Window {
             if (!map.loaded)
                 return;
             const hits = map.queryRenderedFeatures(x, y,
-                                                   ["history-settlements", "history-capitals", "history-passes"]);
+                                                   ["history-settlements", "history-capitals", "history-passes"].concat(atlas.affiliationLayers()));
             if (hits.length > 0) {
                 atlas.selectFeatures(hits);
                 atlas.openPlaceTraceFromSelection();
@@ -3579,9 +3579,9 @@ Window {
                             Rectangle {
                                 width: 12
                                 height: 12
-                                radius: 3
+                                radius: modelData.seatGroup ? 6 : 3
                                 color: modelData.tint
-                                opacity: 0.55
+                                opacity: modelData.seatGroup ? 0.9 : 0.55
                                 border.width: 1
                                 border.color: modelData.tint
                             }
@@ -3597,9 +3597,14 @@ Window {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             objectName: "legendPolity" + index
-                            onEntered: atlas.hoverLegend(modelData.title)
+                            onEntered: { if (!modelData.seatGroup) atlas.hoverLegend(modelData.title); }
                             onExited: atlas.clearHover()
                             onClicked: {
+                                if (modelData.seatGroup) {
+                                    atlas.setLayerGroupVisible("settlements", true);
+                                    legendPanel.fly(atlas.legendBounds(modelData.seatGroup));
+                                    return;
+                                }
                                 atlas.selectLegend(modelData.title);
                                 legendPanel.fly(atlas.selectionBounds);
                             }

@@ -21,6 +21,12 @@ scripts\history-view.cmd --year 1415
 
 `assets/terrain_relief.webp` 使用 Web Mercator，范围为东经 59.92° 至 148.08°、北纬 10.4389° 至 57.0363°。单图在放大后继续显示，有地形瓦片时切换到瓦片。地形与河湖可分别开关。`hydro_rivers.geojson` 和 `hydro_lakes.geojson` 支持按名称、英文名和拼音查找。未标时段的水系定位时保留当前年份，设有 `appear` 的记录跳到选录起年。地名可以通过 `historyCitation` 显示资料名称。
 
+### 按年份标记城址隶属
+
+外部图册可用 `manifest.json` 的 `seatColors` 对象把政权名映射到颜色，例如 `{"青岛邦":"#226699"}`。`layers/settlements.geojson` 中的 `affiliation` 指向该名称。彩色外圈随城址图层和年份切换。点击图例可以缩放到该组城址。圆圈大小仅区分都城和普通点位，不表示辖境。
+
+`adminPath` 用 ` · ` 分隔政权、州、郡、县等已知层级，支持连写或分层搜索。`adminEvidence`、`adminNote` 和 `role` 显示在详情里。离线地图的 `label` 使用纯汉字。某一年有单独考证时，按 `appear`（含）与 `vanish`（不含）分割原记录，只给对应时段设置隶属信息。各段保留同一浏览分期内原记录的 `recordStart` 和 `recordEnd`（两端均含），便于按地名搜索时优先选择当前年份。
+
 ## 战役与人物行迹
 
 外部图册可在 `layers/milestones.geojson` 添加 `Point`，设置 `layer` 为 `battle`，`dynasty` 对应分期键，`year` 为事件年份。地图只在该年标点，右侧大事列表保留整个分期的条目。搜索或点击同年不同战役时，各自显示对应的地点、解说和出处。可用 `headline`、`site`、`detail` 和对应的 `_en` 字段提供中英文内容。`label` 为离线汉字标注，`aliases` 是别名字符串，`pinyinKeys` 是拼音数组，`source` 是出处文字。

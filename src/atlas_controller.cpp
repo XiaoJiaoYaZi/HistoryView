@@ -894,6 +894,15 @@ void AtlasController::buildStyleJson() {
         return QJsonArray{capital ? QStringLiteral("==") : QStringLiteral("!="),
                           getProperty(QStringLiteral("capital")), true};
     };
+    // Fixed paints keep the affiliation rings usable on both renderers.
+    const auto colors = manifest_.value("seatColors").toObject();
+    for (auto it = colors.begin(); it != colors.end(); ++it) {
+        for (bool capital : {false, true}) {
+            const QString id = (capital ? "history-seat-capital-" : "history-seat-town-") + it.key();
+            addMarker(id, "atlas-settlements", it.value().toString(), capital ? 5.0 : 3.0, capital ? 9.0 : 6.0,
+                      QJsonArray{"all", settlementFilter(capital), QJsonArray{"==", getProperty("affiliation"), it.key()}});
+        }
+    }
     addMarker(QStringLiteral("history-settlements"), QStringLiteral("atlas-settlements"),
               QStringLiteral("#5b3a1e"), 0.9, 2.2, settlementFilter(false));
     addMarker(QStringLiteral("history-capitals"), QStringLiteral("atlas-settlements"),
@@ -1586,6 +1595,7 @@ void AtlasController::setLayerGroupVisible(const QString& group, bool visible) {
                   QStringLiteral("history-settlement-labels"),
                   QStringLiteral("history-capital-labels"), QStringLiteral("history-passes"),
                   QStringLiteral("history-pass-labels")};
+        layers.append(affiliationLayers());
     } else if (group == QStringLiteral("milestones")) {
         layers = {QStringLiteral("history-milestones"), QStringLiteral("history-milestone-labels")};
     } else if (group == QStringLiteral("corridors")) {
@@ -2112,6 +2122,11 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
                        ? QString()
                        : tr(QStringLiteral("今 %1"), QStringLiteral("Modern: %1"))
                              .arg(localize(modern, properties.value(QStringLiteral("modern_en")).toString()));
+        const auto path = properties.value("adminPath").toString();
+        if (!path.isEmpty()) {
+            lines << path + " · " + properties.value("role").toString();
+            lines << properties.value("adminEvidence").toString() + "　" + properties.value("adminNote").toString();
+        }
         const QString remark = properties.value(QStringLiteral("remark")).toString();
         const QString remarkEn = english
                                      ? enLocale_.value(QStringLiteral("dict")).toObject().value(remark).toString()
@@ -2124,7 +2139,9 @@ QVariantMap AtlasController::describeHit(const QVariantMap& properties) const {
             lines << tr(QStringLiteral("所属时期：%1"), QStringLiteral("Period: %1")).arg(dynasty);
         const QString from = yearValue(QStringLiteral("from"));
         const QString to = yearValue(QStringLiteral("to"));
-        if (!from.isEmpty())
+        if (!from.isEmpty() && from == to)
+            lines << tr("选录年份　%1", "Selected year  %1").arg(from);
+        else if (!from.isEmpty())
             lines << tr(QStringLiteral("记录时段：%1 — %2"), QStringLiteral("Recorded: %1 — %2")).arg(from, to);
         const QString appear = yearValue(QStringLiteral("appear"));
         const QString vanish = yearValue(QStringLiteral("vanish"));
@@ -2329,6 +2346,7 @@ bool AtlasController::openMapResult(const QVariantMap& result) {
     if (year_ != year) return false;
     closePlaceTrace();
     closePerson();
+    if (group == "settlement") setLayerGroupVisible("settlements", true);
     if (group == "river" || group == "lake") setLayerGroupVisible("hydro", true);
     if (group == "milestone") setLayerGroupVisible("milestones", true);
     if (group == "corridor") {
@@ -2544,6 +2562,16 @@ void AtlasController::rebuildLegend() {
     const int captionDot = caption.indexOf(QStringLiteral("·"));
     if (captionDot >= 0) caption = caption.mid(captionDot + 1).trimmed();
 
+    const auto colors = manifest_.value("seatColors").toObject();
+    if (!colors.isEmpty()) {
+        for (auto it = colors.begin(); it != colors.end(); ++it) {
+            const QString group = "seats/" + it.key();
+            if (legendBounds(group).isEmpty()) continue;
+            legendItems_.append(QVariantMap{{"title", it.key()}, {"tint", it.value().toString()}, {"seatGroup", group}});
+            if (!historicalBoundaries())
+                caption = english ? "Selected sites by polity. No borders shown." : "城址按政权分色，未绘疆界";
+        }
+    }
     bool hasNeighbors = false;
     for (const QJsonValue& value : snapshot_.value(QStringLiteral("features")).toArray()) {
         const QJsonObject p = value.toObject().value(QStringLiteral("properties")).toObject();
@@ -2968,12 +2996,25 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         const QString modern = p.value(QStringLiteral("modern")).toString();
         const QString ancientEn = p.value(QStringLiteral("ancient_en")).toString();
         const QString modernEn = p.value(QStringLiteral("modern_en")).toString();
-        if (!matches(ancient) && !matches(modern) && !matches(ancientEn) && !matches(modernEn) &&
-            !pinyinMatch(ancient) && !pinyinMatch(modern))
-            continue;
+        const auto path = p.value("adminPath").toString();
+        const bool byAdmin = !path.isEmpty() && (matches(path) || matches(QString(path).remove(" · ")));
+        const bool byName = matches(ancient) || matches(modern) || matches(ancientEn) || matches(modernEn)
+                            || pinyinMatch(ancient) || pinyinMatch(modern);
+        if (!byAdmin && !byName) continue;
         const QString dynastyKey = p.value(QStringLiteral("dynasty")).toString();
         const int start = firstYears.value(dynastyKey, minYear_);
-        const int year = std::max(start, p.value("appear").toInt(p.value("from").toInt(start)));
+        int year = std::max(start, p.value("appear").toInt(p.value("from").toInt(start)));
+        // A dated administrative annotation may split a single name into several segments.
+        // Keep one ordinary name result and let administrative searches reach their own year.
+        if (p.contains("recordStart")) {
+            const int first = p.value("recordStart").toInt();
+            const int last = p.value("recordEnd").toInt();
+            const int target = first <= year_ && year_ <= last ? year_ : first;
+            if (byName && needle != p.value("province").toString() && needle != p.value("commandery").toString()) {
+                if (!visibleAtYear(p, target)) continue;
+                year = target;
+            } else if (visibleAtYear(p, year_)) year = year_;
+        }
         const QString dynasty = localized(dynastyTitle(dynastyKey), dynastyTitleEn(dynastyKey));
         QString label = ancient;
         if (english) {
@@ -2984,7 +3025,7 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
             label += QStringLiteral("（今 %1）").arg(modern);
         }
         const QString when = english ? QString::number(std::abs(year)) + (year < 0 ? " BCE" : " CE") : formatYear(year);
-        add(QStringLiteral("古城"), label, year, dynasty + " · " + when, {}, {}, "settlement", i);
+        add(QStringLiteral("古城"), label, year, (path.isEmpty() ? dynasty : path) + " · " + when, {}, {}, "settlement", i);
     }
     const auto passes = passes_.value("features").toArray();
     for (int i = 0; i < passes.size(); ++i) {
@@ -3064,7 +3105,8 @@ QVariantList AtlasController::search(const QString& query, int limit) const {
         else if (label.startsWith(needle, Qt::CaseInsensitive)) matchScore = 80;
         else if (label.contains(needle, Qt::CaseInsensitive)) matchScore = 60;
         else if (subtitle.contains(needle, Qt::CaseInsensitive)) matchScore = 40;
-        if (result.value("mapGroup").toString() == "corridor" && result.value("year").toInt() == year_) matchScore += 5;
+        const auto group = result.value("mapGroup").toString();
+        if ((group == "corridor" || group == "settlement") && result.value("year").toInt() == year_) matchScore += 5;
         return matchScore + categoryWeight(result.value(QStringLiteral("kind")).toString());
     };
     std::stable_sort(results.begin(), results.end(), [&score](const QVariant& a, const QVariant& b) {
@@ -3402,6 +3444,9 @@ void AtlasController::openPlaceTraceAt(double latitude, double longitude) {
         QString mainText;
         if (!adminNames.isEmpty()) mainText = adminNames.join(QStringLiteral(" · "));
         else if (!polityDisplay.isEmpty()) mainText = polityDisplay;
+        else if (nearestSettlementKm < 0.01 && !nearProperties.value("adminPath").toString().isEmpty())
+            mainText = nearProperties.value("adminPath").toString();
+        else if (!historicalBoundaries()) mainText = english ? "No affiliation recorded here" : "此处未录隶属";
         else mainText = english ? QStringLiteral("Outside mapped territory") : QStringLiteral("（域外 / 未设郡县）");
         if (mainText.isEmpty()) mainText = heading;
 
@@ -4668,7 +4713,20 @@ QVariantMap AtlasController::personBounds() const {
     return featureBounds(personOverlayData(), [](const QJsonObject&) { return true; });
 }
 
+QStringList AtlasController::affiliationLayers() const {
+    QStringList ids;
+    for (const auto& key : manifest_.value("seatColors").toObject().keys())
+        ids << "history-seat-town-" + key << "history-seat-capital-" + key;
+    return ids;
+}
+
 QVariantMap AtlasController::legendBounds(const QString& group) const {
+    if (group.startsWith("seats/")) {
+        const auto name = group.mid(6);
+        return featureBounds(settlements_, [this, &name](const QJsonObject& p) {
+            return p.value("dynasty") == dynastyKey_ && visibleAtYear(p, year_) && p.value("affiliation") == name;
+        });
+    }
     if (group == "phase" && !historicalBoundaries()) {
         const auto bbox = snapshot_.value("bbox").toArray();
         if (bbox.size() == 4) return {{"west", bbox[0].toDouble()}, {"south", bbox[1].toDouble()},

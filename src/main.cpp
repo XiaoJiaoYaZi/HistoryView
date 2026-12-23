@@ -370,13 +370,14 @@ int main(int argc, char* argv[]) {
         *point = QPointF(x, y);
         return true;
     };
-    const QStringList queryLayers = {
+    QStringList queryLayers = {
         QStringLiteral("history-polity-fill"), QStringLiteral("history-polity-border"),
         QStringLiteral("history-region-border"), QStringLiteral("history-settlements"),
         QStringLiteral("history-capitals"), QStringLiteral("history-passes"), QStringLiteral("history-milestones"),
         QStringLiteral("history-milestone-labels"), QStringLiteral("history-corridors"), QStringLiteral("history-corridor-labels"), QStringLiteral("history-hydro-lakes"),
         QStringLiteral("history-hydro-rivers"), QStringLiteral("history-modern-provinces"),
     };
+    queryLayers.append(atlas.affiliationLayers());
     if (parser.isSet(queryOption)) {
         QPointF point;
         if (!parsePoint(parser.value(queryOption).split(QLatin1Char(',')), &point)) {

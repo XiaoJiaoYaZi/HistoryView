@@ -513,7 +513,7 @@ Item {
             anchors.fill: parent
             horizontalAlignment: TextInput.AlignHCenter
             verticalAlignment: TextInput.AlignVCenter
-            text: String(controller.year)
+            Component.onCompleted: text = String(controller.year)
             color: "#3d2a1a"
             font.family: root.timelineFont
             font.pixelSize: root.textSize

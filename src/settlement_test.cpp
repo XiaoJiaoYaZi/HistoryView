@@ -30,12 +30,25 @@ private slots:
         }
         for (const auto& name : {"manifest.json", "dynasties.json"})
             QVERIFY(QFile::copy(demo.filePath(name), dir.filePath(name)));
+        QFile manifest(dir.filePath("manifest.json"));
+        QVERIFY(manifest.open(QIODevice::ReadOnly));
+        auto settings = QJsonDocument::fromJson(manifest.readAll()).object();
+        manifest.close();
+        settings.insert("seatColors", QJsonObject{{"青岛邦", "#226699"}});
+        QVERIFY(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(manifest.write(QJsonDocument(settings).toJson()) > 0);
+        manifest.close();
         QFile layer(dir.filePath("layers/settlements.geojson"));
         QVERIFY(layer.open(QIODevice::WriteOnly));
         QVERIFY(layer.write(R"({"type":"FeatureCollection","features":[
             {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
              "properties":{"dynasty":"isles","ancient":"East Bay","capital":true,
-                           "appear":1300,"vanish":1420,"from":1300,"to":1419}},
+                           "recordStart":1300,"recordEnd":1419,"appear":1300,"vanish":1419,"from":1300,"to":1418}},
+            {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
+             "properties":{"dynasty":"isles","ancient":"East Bay","capital":true,
+                           "affiliation":"青岛邦","province":"星州","adminPath":"青岛邦 · 星州 · 海郡",
+                           "role":"郡治","adminEvidence":"沿革推定","adminNote":"据岛志。",
+                           "recordStart":1300,"recordEnd":1419,"appear":1419,"vanish":1420,"from":1419,"to":1419}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[120,30]},
              "properties":{"dynasty":"isles","ancient":"Old Port","capital":false,
                            "appear":1420,"vanish":1600,"from":1420,"to":1599}}
@@ -145,6 +158,36 @@ private slots:
             QVERIFY(rows.first().toMap().value("subText").toString().contains(name));
             QCOMPARE(rows.first().toMap().value("capitalLabel").toString().isEmpty(), year >= 1420);
         }
+    }
+
+    void datedAffiliation() {
+        AtlasController atlas;
+        QString error;
+        QVERIFY2(atlas.load(dir.path(), 1418, QSize(1000, 680), &error), qPrintable(error));
+        const auto group = QStringLiteral("seats/青岛邦");
+        QVERIFY(atlas.legendBounds(group).isEmpty());
+        QCOMPARE(atlas.search("East Bay").size(), 1);
+        const auto results = atlas.search("青岛邦星州");
+        QCOMPARE(results.size(), 1);
+        const auto item = results.first().toMap();
+        QCOMPARE(item["year"].toInt(), 1419);
+        QVERIFY(item["subtitle"].toString().contains("海郡"));
+        atlas.setLayerGroupVisible("settlements", false);
+        QSignalSpy changes(&atlas, &AtlasController::layerVisibilityChanged);
+        QVERIFY(atlas.openMapResult(item));
+        QCOMPARE(atlas.year(), 1419);
+        QCOMPARE(atlas.affiliationLayers().size(), 2);
+        for (const auto& id : atlas.affiliationLayers()) QVERIFY(changes.contains({id, true}));
+        QCOMPARE(atlas.legendBounds(group)["west"].toDouble(), 120.0);
+        QCOMPARE(atlas.legendItems().last().toMap()["seatGroup"].toString(), group);
+        QCOMPARE(atlas.search("East Bay").size(), 1);
+        QCOMPARE(atlas.search("East Bay").first().toMap()["year"].toInt(), 1419);
+        const auto body = atlas.selection()["body"].toString();
+        QVERIFY(body.contains("海郡") && body.contains("沿革推定") && body.contains("据岛志"));
+        atlas.setYear(1420);
+        QVERIFY(atlas.selection().isEmpty());
+        QVERIFY(atlas.legendBounds(group).isEmpty());
+        for (const auto& entry : atlas.legendItems()) QVERIFY(!entry.toMap().contains("seatGroup"));
     }
 
     void searchAndPicking() {
